@@ -6,7 +6,7 @@ export type Session = { accessToken: string; refreshToken: string; expiresAt: nu
 export type ApiFailure = 'network' | 'rate-limit' | 'rejected' | 'signed-out' | 'conflict' | 'server'
 export type Row = { kind: string; ciphertext: string; updatedAt: string }
 
-type FetchFn = typeof fetch
+export type FetchFn = typeof fetch
 const nowSeconds = () => Math.floor(Date.now() / 1000)
 
 // A secret or service_role key in a browser extension would give the database to every user.
@@ -22,9 +22,9 @@ export function isConfigured(config: SupabaseConfig): boolean {
   }
 }
 
-const base = (config: SupabaseConfig) => config.url.replace(/\/$/, '')
+export const base = (config: SupabaseConfig) => config.url.replace(/\/$/, '')
 const publicHeaders = (config: SupabaseConfig) => ({ 'Content-Type': 'application/json', apikey: config.key })
-const userHeaders = (config: SupabaseConfig, session: Session) => ({ ...publicHeaders(config), Authorization: `Bearer ${session.accessToken}` })
+export const userHeaders = (config: SupabaseConfig, session: Session) => ({ ...publicHeaders(config), Authorization: `Bearer ${session.accessToken}` })
 
 function failure(status: number): ApiFailure {
   if (status === 429) return 'rate-limit'
@@ -33,7 +33,7 @@ function failure(status: number): ApiFailure {
   return status >= 400 && status < 500 ? 'rejected' : 'server'
 }
 
-async function request(fetchFn: FetchFn, url: string, init: RequestInit): Promise<{ ok: true; status: number; body: unknown } | { ok: false; reason: ApiFailure }> {
+export async function request(fetchFn: FetchFn, url: string, init: RequestInit): Promise<{ ok: true; status: number; body: unknown } | { ok: false; reason: ApiFailure }> {
   let response: Response
   try {
     response = await fetchFn(url, init)
