@@ -6,6 +6,7 @@ import type { SectionId } from '../../core/profile/sections'
 import { addManualApplication, changeApplicationStatus, patchApplication, removeApplication } from '../../platform/applications'
 import { loadAccountStatus, loadLedger } from '../../platform/account'
 import { refreshDocsOnVisible } from '../../platform/docs'
+import { checkFirstSync, type FirstSyncConflict } from '../../platform/docs-session'
 import { openApplication } from '../../platform/open-job'
 import { describeScore, scoreTopWithAi } from '../../platform/remote'
 import { useApplications } from '../../ui/hooks/useApplications'
@@ -27,6 +28,7 @@ import { DataPage } from './DataPage'
 import { DocNotice } from './DocNotice'
 import { EducationSection } from './EducationSection'
 import { ExperienceSection } from './ExperienceSection'
+import { FirstSyncChoice } from './FirstSyncChoice'
 import { JobSettingsPage } from './JobSettingsPage'
 import { JobsPage } from './JobsPage'
 import { accountRoute, applicationRoute, applicationsRoute, dataRoute, jobsRoute, profileRoute, routeFromHash, routeSubtitle, routeTitle, type PageId, type Route } from './pages'
@@ -62,6 +64,18 @@ export function App() {
   const locked = accounts && access.mode === 'locked'
   // Edits from the web or another device show up when this page comes back into view.
   useEffect(() => refreshDocsOnVisible(), [])
+  // Signed in (just now, or from before): this device's data and the account's are tied together. Kinds where both hold
+  // data wait for the person's choice, asked full screen. Nothing here holds the page: the check runs in the background.
+  const [firstSync, setFirstSync] = useState<FirstSyncConflict[]>([])
+  const signedInHere = accounts && access.session === 'signed-in'
+  useEffect(() => {
+    if (!signedInHere) return
+    let alive = true
+    void checkFirstSync().then((conflicts) => alive && setFirstSync(conflicts), () => undefined)
+    return () => {
+      alive = false
+    }
+  }, [signedInHere])
   const { profile, update, commit, saveState } = useProfile()
   const feed = useFeedSettings()
   const live = useFeed()
@@ -113,6 +127,13 @@ export function App() {
     return (
       <div className="flex min-h-full items-center justify-center bg-neutral-100 p-4">
         <LoginGate variant="expired" onSignedIn={signedIn} />
+      </div>
+    )
+  }
+  if (signedInHere && firstSync.length > 0) {
+    return (
+      <div className="flex min-h-full items-center justify-center bg-neutral-100 p-4">
+        <FirstSyncChoice conflicts={firstSync} onDone={() => setFirstSync([])} />
       </div>
     )
   }

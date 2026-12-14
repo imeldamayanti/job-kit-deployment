@@ -14,6 +14,11 @@ vi.mock('../../platform/sync', async (importOriginal) => ({
   startLogin: vi.fn(),
   finishLogin: vi.fn(),
 }))
+vi.mock('../../platform/docs-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../platform/docs-session')>()),
+  checkFirstSync: vi.fn(),
+  resolveFirstSync: vi.fn(),
+}))
 vi.mock('../../platform/account', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../platform/account')>()),
   loadAccountStatus: vi.fn(),
@@ -21,6 +26,7 @@ vi.mock('../../platform/account', async (importOriginal) => ({
 }))
 
 import { loadAccountStatus, refreshAccountStatus } from '../../platform/account'
+import { checkFirstSync, resolveFirstSync } from '../../platform/docs-session'
 import { loadProfile, saveProfile } from '../../platform/storage'
 import { currentSession, finishLogin, startLogin, storedUserId } from '../../platform/sync'
 import { App } from './App'
@@ -89,6 +95,8 @@ beforeEach(() => {
   fakeBrowser.reset()
   vi.mocked(startLogin).mockResolvedValue({ ok: true })
   vi.mocked(finishLogin).mockResolvedValue({ ok: true })
+  vi.mocked(checkFirstSync).mockResolvedValue([])
+  vi.mocked(resolveFirstSync).mockResolvedValue(undefined)
   signedOut()
 })
 
@@ -322,5 +330,39 @@ describe('session expired', () => {
     await signInThroughTheCard()
     expect(field('Nama depan').value).toBe('Siti')
     expect(text()).not.toContain('Masuk lagi ke job-kit')
+  })
+})
+
+describe('first sign-in with data here and in the account', () => {
+  it('asks which copy to keep, full screen, before anything else; Lanjutkan resolves and opens the page', async () => {
+    await saveProfile(setPersonalField(createEmptyProfile(), 'firstName', 'Siti'))
+    vi.mocked(checkFirstSync).mockResolvedValue([{ kind: 'applications', label: 'Lamaran', localCount: 3, serverCount: 5 }])
+    vi.mocked(finishLogin).mockImplementation(async () => {
+      signedIn(status())
+      return { ok: true }
+    })
+    await render('#personal')
+    expect(checkFirstSync).not.toHaveBeenCalled()
+    await signInThroughTheCard()
+
+    expect(text()).toContain('Lamaran: 3 di perangkat ini, 5 di akunmu')
+    expect(field('Nama depan')).toBeUndefined()
+    expect(sidebar()).toBeNull()
+
+    const server = [...document.querySelectorAll('label')].find((l) => l.textContent?.trim() === 'Pakai yang di akun')?.control as HTMLInputElement
+    await click(server)
+    await click(button('Lanjutkan'))
+    await settle()
+
+    expect(resolveFirstSync).toHaveBeenCalledWith({ applications: 'server' })
+    expect(text()).not.toContain('di perangkat ini, 5 di akunmu')
+    expect(field('Nama depan').value).toBe('Siti')
+  })
+
+  it('asks on opening the page too, when the choice is still open from an earlier sign-in', async () => {
+    signedIn(status())
+    vi.mocked(checkFirstSync).mockResolvedValue([{ kind: 'profile', label: 'Profil', localCount: 1, serverCount: 2 }])
+    await render('#personal')
+    expect(text()).toContain('Profil: 1 di perangkat ini, 2 di akunmu')
   })
 })

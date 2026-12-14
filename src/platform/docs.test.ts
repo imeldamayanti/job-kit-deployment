@@ -396,3 +396,36 @@ describe('refreshDocsOnVisible', () => {
     expect(vi.mocked(listDocs).mock.calls.length).toBe(before + 1)
   })
 })
+
+describe('the cache changes hands while a request is out (sign-out, another account)', () => {
+  it('drops a conflict answer for the old account instead of merging its copy into the emptied cache', async () => {
+    const { store, applications } = await device('a.')
+    rows.set('applications', { data: { items: [app('server-only')], stamps: { 'server-only': '2026-12-14T08:00:00.000Z' }, tombstones: {} }, version: 3 })
+    let answer: (value: Awaited<ReturnType<typeof putDoc>>) => void = () => {}
+    vi.mocked(putDoc).mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+
+    await applications.setValue([app('x')])
+    await vi.advanceTimersByTimeAsync(1500)
+    await store.resetDoc('applications', null)
+    answer({ ok: false, reason: 'conflict', version: 3, data: clone(rows.get('applications')!.data) })
+    await store.whenPushed()
+
+    expect(await applications.getValue()).toEqual([])
+    expect((await store.readDocMeta('applications')).userId).toBeNull()
+    expect(putDoc).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops an ok answer for the old account, so the new owner does not inherit its version', async () => {
+    const { store, applications } = await device('a.')
+    let answer: (value: Awaited<ReturnType<typeof putDoc>>) => void = () => {}
+    vi.mocked(putDoc).mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+
+    await applications.setValue([app('x')])
+    await vi.advanceTimersByTimeAsync(1500)
+    await store.resetDoc('applications', 'u2')
+    answer({ ok: true, version: 9 })
+    await store.whenPushed()
+
+    expect(await store.readDocMeta('applications')).toEqual({ userId: 'u2', version: 0, dirty: [], stamps: {}, tombstones: {} })
+  })
+})

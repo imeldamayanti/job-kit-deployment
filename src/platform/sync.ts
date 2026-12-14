@@ -1,33 +1,29 @@
 import { storage } from 'wxt/utils/storage'
-import { createEmptyProfile } from '../core/profile/profile'
-import { migrateProfile } from '../core/profile/migrate'
-import { deleteAccount, isConfigured, listRows, putRow, sendOtp, signOut, verifyOtp, type ApiFailure } from '../core/sync/api'
+import { DOCS_SYNC } from '../core/build'
+import { deleteAccount, isConfigured, sendOtp, signOut, verifyOtp, type ApiFailure } from '../core/sync/api'
 import { SUPABASE_CONFIG } from '../core/sync/config'
-import { deriveKey, exportKey, importKey, makeCheck, newSalt, saltFromText, saltToText, verifyCheck } from '../core/sync/crypto'
-import { emptySyncState, runSync, type SyncPorts, type SyncResult, type SyncState } from '../core/sync/engine'
-import type { Kind } from '../core/sync/merge'
-import { loadApplicationData, saveApplications, saveCvs, saveLetters } from './application-storage'
+import { forgetOtherAccount, onAccountDeleted, onSignedIn, onSignedOut } from './docs-session'
 import { requestOrigins } from './permissions'
 import { currentSession, sessionItem } from './session'
-import { loadProfile, saveProfile } from './storage'
 
 export { currentSession, storedUserId } from './session'
 
-// Sync is off until the person turns it on. The session lives in local storage (platform/session.ts); the derived key only in session storage
-// (gone when the browser closes), so the sync password itself is never kept (PRD §4.3).
-const stateItem = storage.defineItem<SyncState>('local:syncState', { fallback: emptySyncState() })
-const lastItem = storage.defineItem<string | null>('local:syncLastAt', { fallback: null })
-const keyItem = storage.defineItem<string | null>('session:syncKey', { fallback: null })
+// Signing in ties this device's documents (profile, applications, CVs, letters, feed) to the account: they are kept in
+// user_docs and cached here (platform/docs.ts, platform/docs-session.ts). The session lives in local storage (platform/session.ts).
+// The old encrypted sync (password unlock, user_data) is retired; only its own keys are removed, never the data it synced.
+const LEGACY_SYNC_KEYS = ['session:syncKey', 'local:syncState', 'local:syncLastAt'] as const
+export const forgetLegacySync = (): Promise<void> => storage.removeItems([...LEGACY_SYNC_KEYS])
 
 const cfg = SUPABASE_CONFIG
 export const syncConfigured = (): boolean => isConfigured(cfg)
 export const supabaseOrigin = (): string[] => (syncConfigured() ? [`${new URL(cfg.url).origin}/*`] : [])
 
-export type Account = { configured: boolean; email: string | null; unlocked: boolean; lastSyncAt: string | null }
+// `configured`: this build keeps data in an account (the server build with a Supabase project). The others stay local.
+export type Account = { configured: boolean; email: string | null }
 
 export async function loadAccount(): Promise<Account> {
-  const [session, key, last] = await Promise.all([sessionItem.getValue(), keyItem.getValue(), lastItem.getValue()])
-  return { configured: syncConfigured(), email: session?.email ?? null, unlocked: session !== null && key !== null, lastSyncAt: last }
+  const session = await sessionItem.getValue()
+  return { configured: syncConfigured() && DOCS_SYNC, email: session?.email ?? null }
 }
 
 // The credit status cached by platform/account.ts belongs to the person who signed in, so it goes with the session.
@@ -39,101 +35,24 @@ export const allowServer = (): Promise<boolean> => requestOrigins(supabaseOrigin
 
 export const startLogin = (email: string) => sendOtp(cfg, email.trim())
 
+// Another account's cache is emptied before the new session is stored, so it is never shown to or sent for this one.
+// The first sync (upload, take, or ask) then starts without holding the sign-in: a slow server does not block the page.
 export async function finishLogin(email: string, code: string): Promise<{ ok: true } | { ok: false; reason: ApiFailure }> {
   const result = await verifyOtp(cfg, email.trim(), code.trim())
   if (!result.ok) return result
+  await forgetOtherAccount(result.session.userId)
   await sessionItem.setValue(result.session)
+  void onSignedIn(result.session.userId).catch(() => undefined)
   return { ok: true }
 }
 
-export type UnlockResult = { ok: true; created: boolean } | { ok: false; reason: 'signed-out' | 'wrong-password' | 'failed' }
-
-// First time: the password makes a new salt and a check value, stored (public by design) in the 'meta' row.
-// Later or on another device: the stored salt and check decide whether the password is right, before any data moves.
-export async function unlock(password: string): Promise<UnlockResult> {
-  const session = await currentSession()
-  if (!session) return { ok: false, reason: 'signed-out' }
-  const listed = await listRows(cfg, session)
-  if (!listed.ok) return { ok: false, reason: listed.reason === 'signed-out' ? 'signed-out' : 'failed' }
-  const meta = listed.rows.find((row) => row.kind === 'meta')
-  if (meta) {
-    let parsed: { salt: string; check: string }
-    try {
-      parsed = JSON.parse(meta.ciphertext)
-    } catch {
-      return { ok: false, reason: 'failed' }
-    }
-    const key = await deriveKey(password, saltFromText(parsed.salt))
-    if (!(await verifyCheck(key, parsed.check))) return { ok: false, reason: 'wrong-password' }
-    await keyItem.setValue(await exportKey(key))
-    return { ok: true, created: false }
-  }
-  const salt = newSalt()
-  const key = await deriveKey(password, salt)
-  const put = await putRow(cfg, session, 'meta', JSON.stringify({ salt: saltToText(salt), check: await makeCheck(key) }), null)
-  if (!put.ok) return { ok: false, reason: 'failed' }
-  await keyItem.setValue(await exportKey(key))
-  return { ok: true, created: true }
-}
-
-export const lock = (): Promise<void> => keyItem.setValue(null)
-
-async function sha256(text: string): Promise<string> {
-  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
-}
-
-const emptyProfileJson = JSON.stringify(createEmptyProfile())
-
-async function read(kind: Kind): Promise<{ payload: string; empty: boolean }> {
-  if (kind === 'profile') {
-    const payload = JSON.stringify(await loadProfile())
-    return { payload, empty: payload === emptyProfileJson }
-  }
-  const data = await loadApplicationData()
-  const list = kind === 'applications' ? data.applications : kind === 'cvs' ? data.cvs : data.letters
-  return { payload: JSON.stringify(list), empty: list.length === 0 }
-}
-
-async function write(kind: Kind, payload: string): Promise<boolean> {
-  let value: unknown
-  try {
-    value = JSON.parse(payload)
-  } catch {
-    return false
-  }
-  if (kind === 'profile') {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-    return (await saveProfile(migrateProfile(value as Parameters<typeof migrateProfile>[0]))).ok
-  }
-  if (!Array.isArray(value)) return false
-  const saved = kind === 'applications' ? await saveApplications(value) : kind === 'cvs' ? await saveCvs(value) : await saveLetters(value)
-  return saved.ok
-}
-
-export type SyncReport = SyncResult | { error: 'locked' | 'unavailable' | 'signed-out'; outcomes: Record<string, never> }
-
-export async function syncNow({ confirmOverwrite = false }: { confirmOverwrite?: boolean } = {}): Promise<SyncReport> {
-  if (!syncConfigured()) return { error: 'unavailable', outcomes: {} }
-  const [session, keyText] = await Promise.all([currentSession(), keyItem.getValue()])
-  if (!session) return { error: 'signed-out', outcomes: {} }
-  if (!keyText) return { error: 'locked', outcomes: {} }
-  const ports: SyncPorts = {
-    listRows: () => listRows(cfg, session),
-    putRow: (kind, ciphertext, expectedAt) => putRow(cfg, session, kind, ciphertext, expectedAt),
-    read, write, hash: sha256,
-  }
-  const result = await runSync({ ports, key: await importKey(keyText), state: await stateItem.getValue(), now: new Date().toISOString(), confirmOverwrite })
-  await stateItem.setValue(result.state)
-  if (!result.error) await lastItem.setValue(new Date().toISOString())
-  return result
-}
-
-// Turns sync off on this device only: the server copy stays. The person can sign back in later.
+// Signs out of this device only: the server copy stays and the person can sign back in later. While the session still
+// exists the documents send what is waiting and empty themselves; after that nothing is sent.
 export async function signOutDevice(): Promise<void> {
+  await onSignedOut()
   const session = await sessionItem.getValue()
   if (session) await signOut(cfg, session)
-  await Promise.all([sessionItem.setValue(null), keyItem.setValue(null), stateItem.setValue(emptySyncState()), lastItem.setValue(null), clearAccountStatus()])
+  await Promise.all([sessionItem.setValue(null), clearAccountStatus(), forgetLegacySync()])
 }
 
 // "Hapus akun": the account and every server row go; this device's own data stays. Only a confirmed server answer counts.
@@ -142,6 +61,7 @@ export async function deleteMyAccount(): Promise<{ ok: true } | { ok: false; rea
   if (!session) return { ok: false, reason: 'signed-out' }
   const result = await deleteAccount(cfg, session)
   if (!result.ok) return result
-  await Promise.all([sessionItem.setValue(null), keyItem.setValue(null), stateItem.setValue(emptySyncState()), lastItem.setValue(null), clearAccountStatus()])
+  await onAccountDeleted()
+  await Promise.all([sessionItem.setValue(null), clearAccountStatus(), forgetLegacySync()])
   return { ok: true }
 }

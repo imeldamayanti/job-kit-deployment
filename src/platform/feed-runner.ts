@@ -14,6 +14,7 @@ import { openThreadSession } from './thread-collector'
 import { loadFeed, loadAiKey, loadRuns, loadSettings, loadState, saveFeed, saveRuns, saveState } from './feed-storage'
 import { AI_MODE, THREAD_ENABLED } from '../core/build'
 import { clientWithPermission } from './ai-client'
+import { pushNow } from './docs'
 import { offscreenParsers } from './linkedin-parser'
 import { loadProfile } from './storage'
 import { storedUserId } from './sync'
@@ -62,6 +63,8 @@ export async function executeRun({ auto }: { auto: boolean }): Promise<RunHandle
         lastAutoRunAt: auto ? done : state.lastAutoRunAt,
         aiProblem: AI_MODE === 'byok' ? result.aiProblem : null, paused: result.paused, newJobs: result.newJobs, usage: result.usage,
       })
+      // The new feed is sent now rather than after the debounce: the background worker may stop once the run is over.
+      await pushNow()
     } catch (error) {
       await noteEvent('error')
       await saveState({ ...(await loadState()), running: false, stage: 'idle' })

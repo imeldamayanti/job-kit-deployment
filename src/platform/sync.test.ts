@@ -3,150 +3,136 @@ import { fakeBrowser } from 'wxt/testing/fake-browser'
 import { createEmptyProfile, setPersonalField } from '../core/profile/profile'
 
 vi.mock('../core/sync/config', () => ({ SUPABASE_CONFIG: { url: 'https://abc.supabase.co', key: 'sb_publishable_test' } }))
-vi.mock('../core/sync/crypto', async (original) => {
-  const real = await original<typeof import('../core/sync/crypto')>()
-  // Fewer iterations: the test is about the flow, not the cost of PBKDF2.
-  return { ...real, deriveKey: (password: string, salt: Uint8Array) => real.deriveKey(password, salt, 1000) }
-})
+vi.mock('./docs-session', () => ({
+  forgetOtherAccount: vi.fn(async () => false),
+  onSignedIn: vi.fn(async () => ({ conflicts: [] })),
+  onSignedOut: vi.fn(async () => undefined),
+  onAccountDeleted: vi.fn(async () => undefined),
+}))
 
-import { deleteMyAccount, finishLogin, loadAccount, lock, signOutDevice, syncNow, unlock } from './sync'
+import * as sync from './sync'
+import { deleteMyAccount, finishLogin, loadAccount, signOutDevice } from './sync'
+import { forgetOtherAccount, onAccountDeleted, onSignedIn, onSignedOut } from './docs-session'
+import { sessionItem } from './session'
 import { loadProfile, saveProfile } from './storage'
-import { loadApplicationData } from './application-storage'
 import { storage } from 'wxt/utils/storage'
 
-type Row = { kind: string; ciphertext: string; updated_at: string }
-let rows: Row[] = []
-let clock = 0
 let deleted = false
+let signedOutOnServer = false
 
-// A tiny Supabase: the auth verify call, user_data GET/POST/PATCH, and the delete_account function.
+// A tiny Supabase: the auth verify and logout calls, and the delete_account function.
 function fakeServer(): typeof fetch {
-  return (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+  return (async (input: RequestInfo | URL) => {
     const url = String(input)
     const reply = (body: unknown, status = 200) => ({ ok: status < 300, status, json: async () => body }) as Response
     if (url.endsWith('/auth/v1/verify')) return reply({ access_token: 'at', refresh_token: 'rt', expires_in: 3600, user: { id: 'u1', email: 'a@b.co' } })
-    if (url.endsWith('/rpc/delete_account')) { rows = []; deleted = true; return reply(null, 204) }
-    const method = init.method ?? 'GET'
-    if (method === 'GET') return reply(rows)
-    const body = JSON.parse(String(init.body))
-    if (method === 'POST') {
-      if (rows.some((r) => r.kind === body.kind)) return reply({}, 409)
-      const row = { ...body, updated_at: `2026-10-18T10:00:0${++clock}.000Z` }
-      rows.push(row)
-      return reply([row], 201)
-    }
-    const params = new URL(url).searchParams
-    const row = rows.find((r) => r.kind === params.get('kind')?.replace('eq.', '') && r.updated_at === params.get('updated_at')?.replace('eq.', ''))
-    if (!row) return reply([])
-    row.ciphertext = body.ciphertext
-    row.updated_at = `2026-10-18T10:00:0${++clock}.000Z`
-    return reply([row])
+    if (url.includes('/auth/v1/logout')) { signedOutOnServer = true; return reply(null, 204) }
+    if (url.endsWith('/rpc/delete_account')) { deleted = true; return reply(null, 204) }
+    return reply({}, 404)
   }) as typeof fetch
 }
 
-async function signIn(password = 'sandi-sinkron') {
-  expect((await finishLogin('a@b.co', '123456')).ok).toBe(true)
-  return unlock(password)
-}
+// The old encrypted sync's own keys.
+const LEGACY = { syncState: { profile: { hash: 'x' } }, syncLastAt: '2026-10-18T10:00:00.000Z' }
 
 beforeEach(() => {
   fakeBrowser.reset()
-  rows = []
-  clock = 0
   deleted = false
+  signedOutOnServer = false
   vi.stubGlobal('fetch', fakeServer())
+  vi.mocked(forgetOtherAccount).mockClear()
+  vi.mocked(onSignedIn).mockClear()
+  vi.mocked(onSignedOut).mockClear()
+  vi.mocked(onAccountDeleted).mockClear()
 })
 
-describe('sync across two devices', () => {
-  it('device A pushes, device B signs in with the same password and receives the profile', async () => {
-    await saveProfile(setPersonalField(createEmptyProfile(), 'firstName', 'Siti'))
-    expect(await signIn()).toEqual({ ok: true, created: true })
-    const first = await syncNow()
-    expect(first.outcomes.profile).toBe('pushed')
-    expect(JSON.stringify(rows)).not.toContain('Siti')
-
-    fakeBrowser.reset() // a different browser: empty local data, nothing remembered
-    expect(await signIn()).toEqual({ ok: true, created: false })
-    const second = await syncNow()
-    expect(second.outcomes.profile).toBe('pulled')
-    expect((await loadProfile()).personal.firstName).toBe('Siti')
+describe('the encrypted sync is retired', () => {
+  it('has no password unlock, lock or manual sync any more', () => {
+    expect('unlock' in sync).toBe(false)
+    expect('lock' in sync).toBe(false)
+    expect('syncNow' in sync).toBe(false)
   })
 
-  it('refuses a wrong sync password before any data moves', async () => {
-    await saveProfile(setPersonalField(createEmptyProfile(), 'firstName', 'Siti'))
-    await signIn()
-    await syncNow()
-    fakeBrowser.reset()
-    expect(await signIn('salah')).toEqual({ ok: false, reason: 'wrong-password' })
-    expect((await syncNow()).error).toBe('locked')
-    expect((await loadProfile()).personal.firstName).toBe('')
-  })
-
-  it('does not sync without a password: locked, and nothing is sent', async () => {
-    await saveProfile(setPersonalField(createEmptyProfile(), 'firstName', 'Siti'))
+  it('the account is the email alone', async () => {
+    expect(await loadAccount()).toEqual({ configured: true, email: null })
     await finishLogin('a@b.co', '123456')
-    expect((await syncNow()).error).toBe('locked')
-    expect(rows).toEqual([])
+    expect(await loadAccount()).toEqual({ configured: true, email: 'a@b.co' })
+  })
+})
+
+describe('finishLogin', () => {
+  it('empties the cache of another account before the session is stored, then starts the first sync', async () => {
+    let sessionWhenForgotten: unknown = 'not called'
+    vi.mocked(forgetOtherAccount).mockImplementationOnce(async () => {
+      sessionWhenForgotten = await sessionItem.getValue()
+      return false
+    })
+
+    expect(await finishLogin('a@b.co', '123456')).toEqual({ ok: true })
+
+    expect(forgetOtherAccount).toHaveBeenCalledWith('u1')
+    expect(sessionWhenForgotten).toBeNull()
+    expect(onSignedIn).toHaveBeenCalledWith('u1')
+    expect((await sessionItem.getValue())?.userId).toBe('u1')
   })
 
-  it('locking forgets the key, so the next sync asks for the password again', async () => {
-    await signIn()
-    expect((await loadAccount()).unlocked).toBe(true)
-    await lock()
-    expect((await loadAccount()).unlocked).toBe(false)
-    expect((await syncNow()).error).toBe('locked')
+  it('does not wait for the server copy: a slow Supabase does not hold the sign-in', async () => {
+    vi.mocked(onSignedIn).mockImplementationOnce(() => new Promise(() => {}))
+    expect(await finishLogin('a@b.co', '123456')).toEqual({ ok: true })
   })
 
-  it('a second sync with no change sends nothing', async () => {
-    await saveProfile(setPersonalField(createEmptyProfile(), 'firstName', 'Siti'))
-    await signIn()
-    await syncNow()
-    const before = JSON.stringify(rows)
-    const again = await syncNow()
-    expect(again.outcomes.profile).toBe('same')
-    expect(JSON.stringify(rows)).toBe(before)
+  it('does nothing to the data when the code is wrong', async () => {
+    vi.stubGlobal('fetch', (async () => ({ ok: false, status: 403, json: async () => ({}) })) as unknown as typeof fetch)
+    expect((await finishLogin('a@b.co', '000000')).ok).toBe(false)
+    expect(forgetOtherAccount).not.toHaveBeenCalled()
+    expect(onSignedIn).not.toHaveBeenCalled()
   })
+})
 
-  it('never uploads the AI key, the feed, or the usage counter', async () => {
-    await fakeBrowser.storage.local.set({ 'aiKey': 'sk-rahasia', feed: [{ id: 'j1' }], aiUsage: { date: 'x', documents: 3 } })
-    await saveProfile(setPersonalField(createEmptyProfile(), 'firstName', 'Siti'))
-    await signIn()
-    await syncNow()
-    const sent = JSON.stringify(rows)
-    expect(sent).not.toContain('sk-rahasia')
-    expect(rows.map((r) => r.kind).sort()).toEqual(['meta', 'profile'])
-  })
-
-  it('signing out of this device keeps the server copy and local data', async () => {
-    await saveProfile(setPersonalField(createEmptyProfile(), 'firstName', 'Siti'))
-    await signIn()
-    await syncNow()
+describe('signOutDevice', () => {
+  it('lets the documents send and empty themselves while the session still exists, then forgets the session and the old sync keys', async () => {
+    await finishLogin('a@b.co', '123456')
+    await fakeBrowser.storage.local.set(LEGACY)
+    await fakeBrowser.storage.session.set({ syncKey: 'k' })
     await storage.setItem('local:accountStatus', { userId: 'u1', status: { credits: 3 } })
+    let sessionDuring: unknown = null
+    vi.mocked(onSignedOut).mockImplementationOnce(async () => {
+      sessionDuring = await sessionItem.getValue()
+    })
+
     await signOutDevice()
+
+    expect(onSignedOut).toHaveBeenCalledTimes(1)
+    expect(sessionDuring).not.toBeNull()
+    expect(signedOutOnServer).toBe(true)
     expect((await loadAccount()).email).toBeNull()
     expect(await storage.getItem('local:accountStatus')).toBeNull()
-    expect(rows.length).toBe(2)
-    expect((await loadProfile()).personal.firstName).toBe('Siti')
-    expect((await loadApplicationData()).applications).toEqual([])
+    expect(await fakeBrowser.storage.local.get(['syncState', 'syncLastAt'])).toEqual({})
+    expect(await fakeBrowser.storage.session.get('syncKey')).toEqual({})
   })
+})
 
-  it('deleting the account empties the server, and keeps what is on this device', async () => {
+describe('deleteMyAccount', () => {
+  it('empties the server, keeps what is on this device, and unties it from the account', async () => {
     await saveProfile(setPersonalField(createEmptyProfile(), 'firstName', 'Siti'))
-    await signIn()
-    await syncNow()
+    await finishLogin('a@b.co', '123456')
     await storage.setItem('local:accountStatus', { userId: 'u1', status: { credits: 3 } })
+
     expect(await deleteMyAccount()).toEqual({ ok: true })
-    expect(await storage.getItem('local:accountStatus')).toBeNull()
+
     expect(deleted).toBe(true)
-    expect(rows).toEqual([])
+    expect(onAccountDeleted).toHaveBeenCalledTimes(1)
+    expect(onSignedOut).not.toHaveBeenCalled()
+    expect(await storage.getItem('local:accountStatus')).toBeNull()
     expect((await loadAccount()).email).toBeNull()
     expect((await loadProfile()).personal.firstName).toBe('Siti')
   })
 
   it('does not claim the account is gone when the server refuses', async () => {
-    await signIn()
+    await finishLogin('a@b.co', '123456')
     vi.stubGlobal('fetch', (async () => ({ ok: false, status: 500, json: async () => ({}) })) as unknown as typeof fetch)
     expect(await deleteMyAccount()).toEqual({ ok: false, reason: 'server' })
     expect((await loadAccount()).email).toBe('a@b.co')
+    expect(onAccountDeleted).not.toHaveBeenCalled()
   })
 })
