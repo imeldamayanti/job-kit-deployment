@@ -1,10 +1,11 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { SIGNED_OUT_APPLICATIONS } from '../../core/applications/preview'
 import { AI_MODE } from '../../core/build'
 import { countNew } from '../../core/feed/schedule'
 import type { SectionId } from '../../core/profile/sections'
 import { addManualApplication, changeApplicationStatus, patchApplication, removeApplication } from '../../platform/applications'
 import { loadAccountStatus, loadLedger } from '../../platform/account'
+import { refreshDocsOnVisible } from '../../platform/docs'
 import { openApplication } from '../../platform/open-job'
 import { describeScore, scoreTopWithAi } from '../../platform/remote'
 import { useApplications } from '../../ui/hooks/useApplications'
@@ -23,6 +24,7 @@ import { AccountPage } from './AccountPage'
 import { BuyCreditsModal } from './BuyCreditsModal'
 import { accountApi } from '../../platform/sync-api'
 import { DataPage } from './DataPage'
+import { DocNotice } from './DocNotice'
 import { EducationSection } from './EducationSection'
 import { ExperienceSection } from './ExperienceSection'
 import { JobSettingsPage } from './JobSettingsPage'
@@ -58,6 +60,8 @@ export function App() {
   const buy = useCallback(() => setBuying(true), [])
   // Signed out: the preview. Lowongan and Lamaran show sample data with every action off; the other places ask to sign in.
   const locked = accounts && access.mode === 'locked'
+  // Edits from the web or another device show up when this page comes back into view.
+  useEffect(() => refreshDocsOnVisible(), [])
   const { profile, update, commit, saveState } = useProfile()
   const feed = useFeedSettings()
   const live = useFeed()
@@ -242,6 +246,7 @@ export function App() {
           )}
         </main>
       </div>
+      <DocNotice />
       {accounts && buying && !locked && <BuyCreditsModal onClose={() => setBuying(false)} onPaid={() => void refreshAccess()} />}
     </div>
   )

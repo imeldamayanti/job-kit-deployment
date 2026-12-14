@@ -1,18 +1,20 @@
 import { storage } from 'wxt/utils/storage'
 import { createEmptyProfile } from '../core/profile/profile'
 import { migrateProfile } from '../core/profile/migrate'
-import { deleteAccount, isConfigured, listRows, putRow, refreshSession, sendOtp, signOut, verifyOtp, type ApiFailure, type Session } from '../core/sync/api'
+import { deleteAccount, isConfigured, listRows, putRow, sendOtp, signOut, verifyOtp, type ApiFailure } from '../core/sync/api'
 import { SUPABASE_CONFIG } from '../core/sync/config'
 import { deriveKey, exportKey, importKey, makeCheck, newSalt, saltFromText, saltToText, verifyCheck } from '../core/sync/crypto'
 import { emptySyncState, runSync, type SyncPorts, type SyncResult, type SyncState } from '../core/sync/engine'
 import type { Kind } from '../core/sync/merge'
 import { loadApplicationData, saveApplications, saveCvs, saveLetters } from './application-storage'
 import { requestOrigins } from './permissions'
+import { currentSession, sessionItem } from './session'
 import { loadProfile, saveProfile } from './storage'
 
-// Sync is off until the person turns it on. The session lives in local storage; the derived key only in session storage
+export { currentSession, storedUserId } from './session'
+
+// Sync is off until the person turns it on. The session lives in local storage (platform/session.ts); the derived key only in session storage
 // (gone when the browser closes), so the sync password itself is never kept (PRD §4.3).
-const sessionItem = storage.defineItem<Session | null>('local:syncSession', { fallback: null })
 const stateItem = storage.defineItem<SyncState>('local:syncState', { fallback: emptySyncState() })
 const lastItem = storage.defineItem<string | null>('local:syncLastAt', { fallback: null })
 const keyItem = storage.defineItem<string | null>('session:syncKey', { fallback: null })
@@ -26,12 +28,6 @@ export type Account = { configured: boolean; email: string | null; unlocked: boo
 export async function loadAccount(): Promise<Account> {
   const [session, key, last] = await Promise.all([sessionItem.getValue(), keyItem.getValue(), lastItem.getValue()])
   return { configured: syncConfigured(), email: session?.email ?? null, unlocked: session !== null && key !== null, lastSyncAt: last }
-}
-
-// Who is signed in on this device, from the stored session alone: no network, and it does not change when the token is
-// refreshed. null only when nobody is signed in (a failed refresh over a bad network keeps the stored session).
-export async function storedUserId(): Promise<string | null> {
-  return (await sessionItem.getValue())?.userId ?? null
 }
 
 // The credit status cached by platform/account.ts belongs to the person who signed in, so it goes with the session.
@@ -48,21 +44,6 @@ export async function finishLogin(email: string, code: string): Promise<{ ok: tr
   if (!result.ok) return result
   await sessionItem.setValue(result.session)
   return { ok: true }
-}
-
-// A fresh access token, or null when the person has to sign in again.
-// Also the session account.ts uses to call the server.
-export async function currentSession(): Promise<Session | null> {
-  const session = await sessionItem.getValue()
-  if (!session) return null
-  if (session.expiresAt - 60 > Math.floor(Date.now() / 1000)) return session
-  const refreshed = await refreshSession(cfg, session.refreshToken)
-  if (!refreshed.ok) {
-    if (refreshed.reason === 'rejected' || refreshed.reason === 'signed-out') await sessionItem.setValue(null)
-    return null
-  }
-  await sessionItem.setValue(refreshed.session)
-  return refreshed.session
 }
 
 export type UnlockResult = { ok: true; created: boolean } | { ok: false; reason: 'signed-out' | 'wrong-password' | 'failed' }

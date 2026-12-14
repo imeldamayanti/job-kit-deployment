@@ -1,0 +1,330 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fakeBrowser } from 'wxt/testing/fake-browser'
+import type { Application } from '../core/applications/types'
+import type { DocKind, ListDoc } from '../core/docs/types'
+import type { Job } from '../core/feed/types'
+import { createEmptyProfile, setPersonalField } from '../core/profile/profile'
+import type { Session } from '../core/sync/api'
+
+const flags = vi.hoisted(() => ({ docsSync: true }))
+vi.mock('../core/build', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../core/build')>()),
+  get DOCS_SYNC() {
+    return flags.docsSync
+  },
+}))
+vi.mock('../core/sync/config', () => ({ SUPABASE_CONFIG: { url: 'https://abc.supabase.co', key: 'sb_publishable_test' } }))
+vi.mock('../core/docs/api', () => ({ listDocs: vi.fn(), putDoc: vi.fn() }))
+vi.mock('./session', () => ({ currentSession: vi.fn(), storedUserId: vi.fn() }))
+
+import { listDocs, putDoc } from '../core/docs/api'
+import { createDocStore, refreshDocsOnVisible, setDocMeta } from './docs'
+import { loadFeed, saveFeed } from './feed-storage'
+import { currentSession, storedUserId } from './session'
+
+const session: Session = { accessToken: 'at', refreshToken: 'rt', expiresAt: 9_999_999_999, userId: 'u1', email: 'a@b.co' }
+
+// put_user_doc in memory: the version check, the conflict answer with the server copy, and the size limit.
+type Row = { data: unknown; version: number }
+const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+let rows = new Map<DocKind, Row>()
+let maxBytes = Number.POSITIVE_INFINITY
+
+function serve() {
+  vi.mocked(listDocs).mockImplementation(async () => ({
+    ok: true,
+    rows: [...rows].map(([kind, row]) => ({ kind, data: clone(row.data), version: row.version })),
+  }))
+  vi.mocked(putDoc).mockImplementation(async (_config, _session, kind, data, expected) => {
+    if (JSON.stringify(data).length > maxBytes) return { ok: false, reason: 'too-large' }
+    const row = rows.get(kind)
+    const current = row?.version ?? 0
+    if (current !== expected) return { ok: false, reason: 'conflict', version: current, data: row ? clone(row.data) : null }
+    rows.set(kind, { data: clone(data), version: current + 1 })
+    return { ok: true, version: current + 1 }
+  })
+}
+
+const app = (id: string, notes = ''): Application => ({
+  id,
+  jobId: null,
+  job: { title: 'Frontend', company: 'PT Contoh', url: '', source: 'manual', description: '', capturedAt: '2026-12-01T00:00:00.000Z' },
+  status: 'draft',
+  cvId: null,
+  letterId: null,
+  followUpAt: null,
+  notes,
+  events: [],
+  createdAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: '2026-12-01T00:00:00.000Z',
+})
+
+const serverList = (kind: DocKind) => rows.get(kind)?.data as ListDoc<{ id: string }> | undefined
+const ids = (kind: DocKind) => serverList(kind)?.items.map((item) => item.id)
+
+// One "device": its own cache and metadata keys, the same server and the same account.
+async function device(prefix: string) {
+  const store = createDocStore({ keyPrefix: prefix })
+  const applications = store.defineListDoc<Application>('applications', 'local:applications')
+  const notices: string[][] = []
+  store.watchDocNotices((labels) => notices.push(labels))
+  await store.setDocMeta('applications', { userId: 'u1' })
+  return { store, applications, notices }
+}
+
+// setValue waits for the debounced push; this lets the 1.5 s pass.
+async function settle<T>(pending: Promise<T>): Promise<T> {
+  await vi.advanceTimersByTimeAsync(1500)
+  return pending
+}
+
+beforeEach(() => {
+  fakeBrowser.reset()
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-14T09:00:00.000Z'))
+  flags.docsSync = true
+  rows = new Map()
+  maxBytes = Number.POSITIVE_INFINITY
+  vi.mocked(listDocs).mockReset()
+  vi.mocked(putDoc).mockReset()
+  serve()
+  vi.mocked(currentSession).mockReset()
+  vi.mocked(currentSession).mockResolvedValue(session)
+  vi.mocked(storedUserId).mockReset()
+  vi.mocked(storedUserId).mockResolvedValue('u1')
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('setValue', () => {
+  it('writes the cache at once and the server 1.5 s later', async () => {
+    const { applications } = await device('a.')
+    const seen: string[][] = []
+    applications.watch((list) => seen.push(list.map((item) => item.id)))
+
+    const pending = applications.setValue([app('x')])
+    await vi.advanceTimersByTimeAsync(1400)
+    expect(putDoc).not.toHaveBeenCalled()
+    expect(await applications.getValue()).toEqual([app('x')])
+    expect(seen).toEqual([['x']])
+
+    await settle(pending)
+    expect(rows.get('applications')?.version).toBe(1)
+    expect(ids('applications')).toEqual(['x'])
+    expect(putDoc).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends rapid edits as one write', async () => {
+    const { applications } = await device('a.')
+
+    const first = applications.setValue([app('x')])
+    await vi.advanceTimersByTimeAsync(500)
+    const second = applications.setValue([app('x'), app('y')])
+    await settle(Promise.all([first, second]))
+
+    expect(putDoc).toHaveBeenCalledTimes(1)
+    expect(ids('applications')).toEqual(['x', 'y'])
+  })
+
+  it('keeps both devices\' new applications written from the same version, with no notice', async () => {
+    const a = await device('a.')
+    const b = await device('b.')
+
+    await settle(Promise.all([a.applications.setValue([app('from-a')]), b.applications.setValue([app('from-b')])]))
+    await a.store.refreshDocs()
+
+    expect(ids('applications')?.sort()).toEqual(['from-a', 'from-b'])
+    expect((await a.applications.getValue()).map((item) => item.id).sort()).toEqual(['from-a', 'from-b'])
+    expect((await b.applications.getValue()).map((item) => item.id).sort()).toEqual(['from-a', 'from-b'])
+    expect(a.notices).toEqual([])
+    expect(b.notices).toEqual([])
+  })
+
+  it('keeps the later edit of the same application and tells the device whose edit lost', async () => {
+    const a = await device('a.')
+    const b = await device('b.')
+    await settle(a.applications.setValue([app('x')]))
+    await b.store.refreshDocs()
+
+    vi.setSystemTime(new Date('2026-12-14T10:00:00.000Z'))
+    const fromA = a.applications.setValue([app('x', 'catatan A')])
+    vi.setSystemTime(new Date('2026-12-14T10:05:00.000Z'))
+    const fromB = b.applications.setValue([app('x', 'catatan B')])
+    await b.store.refreshDocs()
+    await settle(Promise.all([fromA, fromB]))
+
+    expect((serverList('applications')?.items[0] as Application).notes).toBe('catatan B')
+    expect((await a.applications.getValue())[0]?.notes).toBe('catatan B')
+    expect(a.notices).toEqual([['Lamaran']])
+    expect(b.notices).toEqual([])
+  })
+
+  it('gives no notice when the losing edit is the same as the winning one', async () => {
+    const a = await device('a.')
+    const b = await device('b.')
+    await settle(a.applications.setValue([app('x')]))
+    await b.store.refreshDocs()
+
+    vi.setSystemTime(new Date('2026-12-14T10:00:00.000Z'))
+    const fromA = a.applications.setValue([app('x', 'sama')])
+    vi.setSystemTime(new Date('2026-12-14T10:05:00.000Z'))
+    const fromB = b.applications.setValue([app('x', 'sama')])
+    await b.store.refreshDocs()
+    await settle(Promise.all([fromA, fromB]))
+
+    expect(a.notices).toEqual([])
+  })
+
+  it('keeps the change in the cache while signed out and sends it once the session is back', async () => {
+    const { store, applications } = await device('a.')
+    vi.mocked(currentSession).mockResolvedValue(null)
+    vi.mocked(storedUserId).mockResolvedValue(null)
+
+    await settle(applications.setValue([app('x')]))
+    expect(await applications.getValue()).toEqual([app('x')])
+    expect(putDoc).not.toHaveBeenCalled()
+
+    vi.mocked(currentSession).mockResolvedValue(session)
+    vi.mocked(storedUserId).mockResolvedValue('u1')
+    await store.refreshDocs()
+
+    expect(ids('applications')).toEqual(['x'])
+  })
+
+  it('stays dirty after a conflict answer without a version and sends again on the next refresh', async () => {
+    const { store, applications } = await device('a.')
+    vi.mocked(putDoc).mockResolvedValueOnce({ ok: false, reason: 'conflict' })
+
+    await settle(applications.setValue([app('x')]))
+    expect(rows.size).toBe(0)
+
+    await store.refreshDocs()
+    expect(ids('applications')).toEqual(['x'])
+  })
+
+  it('stops after three retries when every write conflicts', async () => {
+    const { applications } = await device('a.')
+    vi.mocked(putDoc).mockImplementation(async () => ({ ok: false, reason: 'conflict', version: 7, data: null }))
+
+    await settle(applications.setValue([app('x')]))
+
+    expect(putDoc).toHaveBeenCalledTimes(4)
+  })
+
+  it('stays in the cache only when the metadata belongs to nobody or to another account', async () => {
+    const { store, applications } = await device('a.')
+    await store.setDocMeta('applications', { userId: 'someone-else' })
+
+    await settle(applications.setValue([app('x')]))
+    await store.refreshDocs()
+
+    expect(await applications.getValue()).toEqual([app('x')])
+    expect(listDocs).not.toHaveBeenCalled()
+    expect(putDoc).not.toHaveBeenCalled()
+  })
+})
+
+describe('removeValue', () => {
+  it('empties the list on the server, and another device does not bring the old item back', async () => {
+    const a = await device('a.')
+    const b = await device('b.')
+    await settle(a.applications.setValue([app('x')]))
+    await b.store.refreshDocs()
+    expect(await b.applications.getValue()).toEqual([app('x')])
+
+    vi.setSystemTime(new Date('2026-12-14T10:00:00.000Z'))
+    await settle(a.applications.removeValue())
+    expect(serverList('applications')?.items).toEqual([])
+    expect(Object.keys(serverList('applications')?.tombstones ?? {})).toEqual(['x'])
+
+    await b.store.refreshDocs()
+    expect(await b.applications.getValue()).toEqual([])
+    await settle(b.applications.setValue([app('y')]))
+    expect(ids('applications')).toEqual(['y'])
+  })
+})
+
+describe('profile and value documents', () => {
+  it('keeps edits to different profile sections from two devices', async () => {
+    const storeA = createDocStore({ keyPrefix: 'a.' })
+    const storeB = createDocStore({ keyPrefix: 'b.' })
+    const profileA = storeA.defineProfileDoc('local:profile', createEmptyProfile)
+    const profileB = storeB.defineProfileDoc('local:profile', createEmptyProfile)
+    await storeA.setDocMeta('profile', { userId: 'u1' })
+    await storeB.setDocMeta('profile', { userId: 'u1' })
+
+    const withName = setPersonalField(createEmptyProfile(), 'firstName', 'Imelda')
+    const withEducation = { ...createEmptyProfile(), education: [...createEmptyProfile().education, { id: 'e1' } as never] }
+    await settle(Promise.all([profileA.setValue(withName), profileB.setValue(withEducation)]))
+    await storeA.refreshDocs()
+
+    const merged = await profileA.getValue()
+    expect(merged.personal.firstName).toBe('Imelda')
+    expect(merged.education).toEqual([{ id: 'e1' }])
+  })
+
+  it('syncs a single value with one stamp', async () => {
+    const storeA = createDocStore({ keyPrefix: 'a.' })
+    const storeB = createDocStore({ keyPrefix: 'b.' })
+    const valueA = storeA.defineValueDoc('feedSettings', 'local:feedSettings', { n: 0 })
+    const valueB = storeB.defineValueDoc('feedSettings', 'local:feedSettings', { n: 0 })
+    await storeA.setDocMeta('feedSettings', { userId: 'u1' })
+    await storeB.setDocMeta('feedSettings', { userId: 'u1' })
+
+    await settle(valueA.setValue({ n: 1 }))
+    await storeB.refreshDocs()
+
+    expect(await valueB.getValue()).toEqual({ n: 1 })
+  })
+})
+
+describe('storage modules', () => {
+  it('reports storage-full when the server refuses a feed that is too large, and keeps it on this device', async () => {
+    await setDocMeta('feed', { userId: 'u1' })
+    maxBytes = 50
+    const jobs = [{ id: 'j1', title: 'A long enough title to pass the limit' }] as unknown as Job[]
+
+    const outcome = await settle(saveFeed(jobs))
+
+    expect(outcome).toEqual({ ok: false, reason: 'storage-full' })
+    expect(rows.size).toBe(0)
+    expect(await loadFeed()).toEqual(jobs)
+  })
+
+  it('makes no request at all when DOCS_SYNC is off', async () => {
+    flags.docsSync = false
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    const { store, applications } = await device('a.')
+
+    await settle(applications.setValue([app('x')]))
+    await store.refreshDocs()
+
+    expect(await applications.getValue()).toEqual([app('x')])
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(listDocs).not.toHaveBeenCalled()
+    expect(putDoc).not.toHaveBeenCalled()
+    expect(currentSession).not.toHaveBeenCalled()
+  })
+})
+
+describe('refreshDocsOnVisible', () => {
+  it('refreshes when the page becomes visible, until stopped', async () => {
+    await setDocMeta('feed', { userId: 'u1' })
+    const stop = refreshDocsOnVisible()
+    await vi.advanceTimersByTimeAsync(0)
+    const before = vi.mocked(listDocs).mock.calls.length
+
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(vi.mocked(listDocs).mock.calls.length).toBe(before + 1)
+
+    stop()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(vi.mocked(listDocs).mock.calls.length).toBe(before + 1)
+  })
+})
