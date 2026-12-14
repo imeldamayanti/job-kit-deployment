@@ -2,16 +2,34 @@
 
 const ALLOWED_HEADERS = 'authorization, apikey, content-type, x-client-info'
 
-// Only the extension's own origin gets an Allow-Origin header; any other origin is simply not answered with one.
-export function corsHeaders(req: Request, extensionId: string | undefined): Record<string, string> {
+// Only the extension's origin and the listed website origins get an Allow-Origin header; any other origin is simply not answered with one.
+// Origins match exactly (scheme, host and port), and the answer never uses a wildcard.
+export function corsHeaders(req: Request, extensionId: string | undefined, siteOrigins: string[] = []): Record<string, string> {
   const headers: Record<string, string> = {
     Vary: 'Origin',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Access-Control-Allow-Headers': ALLOWED_HEADERS,
   }
   const origin = req.headers.get('origin')
-  if (extensionId && origin === `chrome-extension://${extensionId}`) headers['Access-Control-Allow-Origin'] = origin
+  if (origin && ((extensionId && origin === `chrome-extension://${extensionId}`) || siteOrigins.includes(origin))) {
+    headers['Access-Control-Allow-Origin'] = origin
+  }
   return headers
+}
+
+// SITE_ORIGINS: comma-separated https origins of the website, e.g. https://job-kit-3rr.pages.dev. Anything that is not a bare https origin is dropped.
+export function parseOrigins(value: string | undefined): string[] {
+  return (value ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => {
+      if (!item.startsWith('https://')) return false
+      try {
+        return new URL(item).origin === item
+      } catch {
+        return false
+      }
+    })
 }
 
 export function reply(status: number, body: unknown, headers: Record<string, string> = {}): Response {

@@ -3,7 +3,7 @@ import { handleGenerate } from '../../../src/server/generate'
 import { createModel } from '../../../src/server/model'
 import type { ServerEnv } from '../../../src/server/ports'
 import { authenticate } from '../_shared/auth'
-import { corsHeaders, logFailure, reply, requireEnv, requireNumber } from '../_shared/http'
+import { corsHeaders, logFailure, parseOrigins, reply, requireEnv, requireNumber } from '../_shared/http'
 
 // Default calls one account may make per hour (spec §5.4 proposes 30); RATE_LIMIT_PER_HOUR overrides it.
 const DEFAULT_RATE_LIMIT = 30
@@ -21,7 +21,7 @@ function readEnv(): ServerEnv {
 }
 
 Deno.serve(async (req) => {
-  const cors = corsHeaders(req, Deno.env.get('EXTENSION_ID'))
+  const cors = corsHeaders(req, Deno.env.get('EXTENSION_ID'), parseOrigins(Deno.env.get('SITE_ORIGINS')))
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
   if (req.method !== 'POST') return reply(405, { ok: false, error: 'invalid-request', message: 'Metode tidak didukung.', credits: null }, cors)
 

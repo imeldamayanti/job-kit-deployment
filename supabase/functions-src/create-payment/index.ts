@@ -2,7 +2,7 @@ import { createDb } from '../../../src/server/db'
 import { handleCreatePayment } from '../../../src/server/payments'
 import type { MidtransEnv } from '../../../src/server/midtrans'
 import { authenticate } from '../_shared/auth'
-import { corsHeaders, logFailure, reply, requireEnv } from '../_shared/http'
+import { corsHeaders, logFailure, parseOrigins, reply, requireEnv } from '../_shared/http'
 
 function readMidtrans(): MidtransEnv {
   const mode = requireEnv('MIDTRANS_MODE')
@@ -11,7 +11,7 @@ function readMidtrans(): MidtransEnv {
 }
 
 Deno.serve(async (req) => {
-  const cors = corsHeaders(req, Deno.env.get('EXTENSION_ID'))
+  const cors = corsHeaders(req, Deno.env.get('EXTENSION_ID'), parseOrigins(Deno.env.get('SITE_ORIGINS')))
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
   if (req.method !== 'POST') return reply(405, { ok: false, error: 'invalid-request', message: 'Metode tidak didukung.' }, cors)
 
