@@ -191,6 +191,68 @@ describe('the functions on storage', () => {
   })
 })
 
+describe('setItems is one write', () => {
+  // The second setItem of the store throws a quota error; the first one worked.
+  const failOnSecondWrite = () => {
+    const real = localStorage
+    let calls = 0
+    vi.stubGlobal('localStorage', {
+      getItem: (name: string) => real.getItem(name),
+      removeItem: (name: string) => real.removeItem(name),
+      setItem: (name: string, value: string) => {
+        calls += 1
+        if (calls === 2) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+        real.setItem(name, value)
+      },
+    })
+    return real
+  }
+
+  it('leaves both keys as they were, rethrows, and tells no watcher when the second key hits the quota', async () => {
+    await storage.setItem('local:value', 'old')
+    // `meta` had no value before: it must be gone again, not left half-written.
+    const real = failOnSecondWrite()
+    const seen = vi.fn()
+    const stops = [storage.defineItem('local:value', { fallback: '' }).watch(seen), storage.defineItem('local:meta', { fallback: '' }).watch(seen)]
+    await expect(
+      storage.setItems([
+        { key: 'local:value', value: 'new' },
+        { key: 'local:meta', value: 'new' },
+      ]),
+    ).rejects.toThrow(/quota/i)
+    expect(real.getItem('value')).toBe('"old"')
+    expect(real.getItem('meta')).toBeNull()
+    expect(seen).not.toHaveBeenCalled()
+    for (const stop of stops) stop()
+  })
+
+  it('tells watchers only after every key is written', async () => {
+    const seenByFirst: unknown[] = []
+    const stop = storage.defineItem('local:one', { fallback: 0 }).watch(() => {
+      // Read at the moment the watcher runs: the second key must already hold its new value.
+      seenByFirst.push(localStorage.getItem('two'))
+    })
+    await storage.setItems([
+      { key: 'local:one', value: 1 },
+      { key: 'local:two', value: 2 },
+    ])
+    expect(seenByFirst).toEqual(['2'])
+    stop()
+  })
+
+  it('removeItems is all or nothing as well, and notifies after the removals', async () => {
+    await storage.setItems([
+      { key: 'local:a', value: 1 },
+      { key: 'local:b', value: 2 },
+    ])
+    const seenByFirst: unknown[] = []
+    const stop = storage.defineItem('local:a', { fallback: 0 }).watch(() => seenByFirst.push(localStorage.getItem('b')))
+    await storage.removeItems(['local:a', 'local:b'])
+    expect(seenByFirst).toEqual([null])
+    stop()
+  })
+})
+
 describe('coverage of what platform code calls', () => {
   // The web build swaps wxt/utils/storage for this file, so every method platform/ calls on `storage` must exist here.
   it('implements every storage.<method> used under src/platform', () => {
@@ -198,7 +260,7 @@ describe('coverage of what platform code calls', () => {
     const used = new Set<string>()
     for (const file of readdirSync(dir)) {
       if (!file.endsWith('.ts') || file.endsWith('.test.ts')) continue
-      for (const match of readFileSync(join(dir, file), 'utf8').matchAll(/\bstorage\.([a-zA-Z]+)\(/g)) used.add(match[1]!)
+      for (const match of readFileSync(join(dir, file), 'utf8').matchAll(/\bstorage\.(\w+)\s*(?:<[^(]*>)?\(/g)) used.add(match[1]!)
     }
     expect(used.size).toBeGreaterThan(0)
     for (const method of used) expect(typeof (storage as unknown as Record<string, unknown>)[method], method).toBe('function')

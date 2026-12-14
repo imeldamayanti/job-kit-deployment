@@ -47,15 +47,41 @@ function listen() {
   })
 }
 
-function write(key: string, value: unknown) {
-  const { area, name, store } = resolve(key)
-  const before = store.getItem(name)
-  // null and undefined remove the key, as the extension's storage does.
-  const after = value === null || value === undefined ? null : JSON.stringify(value)
-  if (after === null) store.removeItem(name)
-  else store.setItem(name, after)
-  if (before !== after) notify(area, name, parse(before), parse(after))
+// Writes every pair or none: `setItems` is one write in the extension, and platform/docs.ts relies on that to keep a value and its
+// metadata together. A failure (a full quota) puts every key back as it was and throws; watchers hear of the changes only after
+// all of them landed, so none sees a value before its pair.
+function writeAll(items: Entry[]) {
+  const first = new Map<string, { store: Storage; name: string; area: Area; before: string | null }>()
+  const last = new Map<string, string | null>()
+  try {
+    for (const { key, value } of items) {
+      const { area, name, store } = resolve(key)
+      const full = `${area}:${name}`
+      if (!first.has(full)) first.set(full, { store, name, area, before: store.getItem(name) })
+      // null and undefined remove the key, as the extension's storage does.
+      const after = value === null || value === undefined ? null : JSON.stringify(value)
+      if (after === null) store.removeItem(name)
+      else store.setItem(name, after)
+      last.set(full, after)
+    }
+  } catch (error) {
+    for (const { store, name, before } of first.values()) {
+      try {
+        if (before === null) store.removeItem(name)
+        else store.setItem(name, before)
+      } catch {
+        // Putting back the old value cannot need more room than it had; nothing more to do if it still fails.
+      }
+    }
+    throw error
+  }
+  for (const [full, { area, name, before }] of first) {
+    const after = last.get(full) ?? null
+    if (before !== after) notify(area, name, parse(before), parse(after))
+  }
 }
+
+const write = (key: string, value: unknown) => writeAll([{ key, value }])
 
 function read<T>(key: string, options?: Options<T>): T | null {
   const { name, store } = resolve(key)
@@ -79,13 +105,9 @@ export const storage = {
   getItem: async <T>(key: string, options?: Options<T>): Promise<T | null> => read<T>(key, options),
   getItems: async (keys: string[]): Promise<Entry[]> => keys.map((key) => ({ key, value: read(key) })),
   setItem: async (key: string, value: unknown): Promise<void> => write(key, value),
-  setItems: async (items: Entry[]): Promise<void> => {
-    for (const { key, value } of items) write(key, value)
-  },
+  setItems: async (items: Entry[]): Promise<void> => writeAll(items),
   removeItem: async (key: string): Promise<void> => write(key, null),
-  removeItems: async (keys: string[]): Promise<void> => {
-    for (const key of keys) write(key, null)
-  },
+  removeItems: async (keys: string[]): Promise<void> => writeAll(keys.map((key) => ({ key, value: null }))),
   watch: (key: string, listener: Listener): (() => void) => watch(key, listener),
   defineItem<T>(key: string, options?: Options<T>) {
     resolve(key)
