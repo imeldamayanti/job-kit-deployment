@@ -103,6 +103,12 @@ describe('summarySteps', () => {
     expect(steps[2]?.note).toBe('Dilamar 12 Okt')
   })
 
+  it('on the web, where nothing fills the form, the last step is about opening the posting', () => {
+    const [, , fill] = summarySteps(app(), false)
+    expect(fill).toMatchObject({ id: 'fill', title: 'Buka lowongan & lamar', note: 'Isi form lamaran di halaman lowongan.' })
+    expect(summarySteps(app())[2]?.title).toBe('Buka & isi form')
+  })
+
   it('does not call a withdrawn application sent', () => {
     expect(summarySteps(app({ status: 'withdrawn' }))[2]?.done).toBe(false)
   })

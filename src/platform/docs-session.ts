@@ -8,7 +8,8 @@ import { SUPABASE_CONFIG } from '../core/sync/config'
 import './application-storage'
 import './feed-storage'
 import './storage'
-import { adoptLocalDoc, localDocSize, pushNow, readDocMeta, refreshDocs, remoteDocSize, resetDoc, setDocMeta, type DocMeta } from './docs'
+import { capabilities } from './capabilities'
+import { adoptLocalDoc, localDocSize, pushNow, readDocMeta, refreshDocs, remoteDocSize, reportDocFailure, resetDoc, setDocMeta, type DocMeta } from './docs'
 import { currentSession, storedUserId } from './session'
 
 // Ties the cached documents to the account that is signed in (spec "Migrasi dari data lokal dan sync lama"):
@@ -37,11 +38,16 @@ export async function forgetOtherAccount(userId: string): Promise<boolean> {
   return true
 }
 
+// The kinds' server copies, read from version 0 so every row there comes with its data.
+const fromStart = (kinds: DocKind[]): Partial<Record<DocKind, number>> => Object.fromEntries(kinds.map((kind) => [kind, 0]))
+
 async function signIn(userId: string): Promise<{ conflicts: FirstSyncConflict[] }> {
   const none = { conflicts: [] }
   if (!active()) return none
   if (await forgetOtherAccount(userId)) {
-    await refreshDocs()
+    // The cache is empty now: if the account's copy cannot be read, the page says so instead of showing nothing silently.
+    const failure = await refreshDocs()
+    if (failure !== null) await reportDocFailure(failure)
     return none
   }
   const metas = await Promise.all(KINDS.map(readDocMeta))
@@ -49,9 +55,13 @@ async function signIn(userId: string): Promise<{ conflicts: FirstSyncConflict[] 
   if (open.length > 0) {
     const session = await currentSession()
     // Without the server copies nothing is bound: the kinds stay on this device only, and the next start tries again.
-    if (!session) return none
-    const listed = await listDocs(SUPABASE_CONFIG, session)
-    if (!listed.ok) return none
+    // A session of another account than this sign-in's (switched meanwhile) binds nothing either.
+    if (!session || session.userId !== userId) return none
+    const listed = await listDocs(SUPABASE_CONFIG, session, fromStart(open))
+    if (!listed.ok) {
+      await reportDocFailure(listed.reason)
+      return none
+    }
     const conflicts: FirstSyncConflict[] = []
     for (const kind of open) {
       const row = listed.rows.find((candidate) => candidate.kind === kind)
@@ -98,8 +108,9 @@ export async function resolveFirstSync(choices: FirstSyncChoices): Promise<void>
   if (!active()) return
   const userId = await storedUserId()
   const session = await currentSession()
-  if (userId === null || !session) throw new Error('signed-out')
-  const listed = await listDocs(SUPABASE_CONFIG, session)
+  // A session of another account than the one stored (switched meanwhile) writes nothing.
+  if (userId === null || !session || session.userId !== userId) throw new Error('signed-out')
+  const listed = await listDocs(SUPABASE_CONFIG, session, fromStart(KINDS.filter((kind) => choices[kind] !== undefined)))
   if (!listed.ok) throw new Error(listed.reason)
   for (const kind of KINDS) {
     const choice = choices[kind]
@@ -131,9 +142,15 @@ export async function onSignedOut(): Promise<void> {
   }
 }
 
-// The account is gone, and the data on this device stays (as the Akun page promises). It no longer belongs to an
-// account: the next sign-in treats it like data from before any account (upload, or ask).
+// The account is gone. In the extension the data on this device stays (as the Akun page promises) and no longer belongs
+// to an account: the next sign-in treats it like data from before any account (upload, or ask). The web app keeps its
+// copy only while someone is signed in, so there all six kinds are emptied, with no owner and no tombstones (nothing is
+// sent), and the next account on this browser gets none of it.
 export async function onAccountDeleted(): Promise<void> {
   if (!active()) return
+  if (!capabilities.extension) {
+    for (const kind of KINDS) await resetDoc(kind, null)
+    return
+  }
   for (const kind of KINDS) await setDocMeta(kind, { userId: null, heldFor: null, version: 0, dirty: [] })
 }

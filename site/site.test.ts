@@ -79,7 +79,7 @@ describe('static site', () => {
     const html = read('privasi.html')
     expect(html).toContain('<h2>Penyimpanan data</h2>')
     expect(html).toContain(
-      'Kalau kamu masuk, profil, lowongan, lamaran, CV, dan suratmu disimpan di Supabase (server di Singapura) supaya sama di web dan extension. Hanya akunmu yang bisa membacanya (Row Level Security), tetapi data ini tidak terenkripsi ujung ke ujung. Extension menyimpan salinannya di browser supaya autofill tetap jalan saat offline. Hapus akun menghapus semuanya dari server.',
+      'Kalau kamu masuk, profil, preferensi kerja, lowongan, lamaran, CV, dan suratmu disimpan di Supabase (server di Singapura) supaya sama di web dan extension. Hanya akunmu yang bisa membacanya (Row Level Security), tetapi data ini tidak terenkripsi ujung ke ujung. Extension menyimpan salinannya di browser supaya autofill tetap jalan saat offline. Web app juga menyimpan salinan di browser selama kamu masuk. Hapus akun menghapus semuanya dari server.',
     )
     // The earlier text: everything stays in the browser, or is encrypted with a separate sync password the server cannot read.
     for (const stale of ['Yang tetap di browsermu', 'Yang tetap di browser ini', 'Disimpan lokal', 'kata sandi sinkron', 'dienkripsi di browsermu', 'tidak bisa membaca isinya', 'Data di browsermu yang terhapus']) {

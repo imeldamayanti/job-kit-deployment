@@ -34,11 +34,17 @@ function failure(status: number): ApiFailure {
 }
 
 // A request with no answer by then counts as offline, so a slow server never holds a caller (or what is queued behind it) for long.
+// The timeout covers the whole transfer, so a caller moving a large body (a document) passes a longer one.
 const REQUEST_TIMEOUT_MS = 15_000
 
-export async function request(fetchFn: FetchFn, url: string, init: RequestInit): Promise<{ ok: true; status: number; body: unknown } | { ok: false; reason: ApiFailure }> {
+export async function request(
+  fetchFn: FetchFn,
+  url: string,
+  init: RequestInit,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<{ ok: true; status: number; body: unknown } | { ok: false; reason: ApiFailure }> {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
     let response: Response
     try {

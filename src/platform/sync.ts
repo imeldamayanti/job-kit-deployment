@@ -5,6 +5,7 @@ import { SUPABASE_CONFIG } from '../core/sync/config'
 import { forgetOtherAccount, onAccountDeleted, onSignedIn, onSignedOut } from './docs-session'
 import { requestOrigins } from './permissions'
 import { currentSession, sessionItem } from './session'
+import { noteEvent } from './telemetry'
 
 export { currentSession, storedUserId } from './session'
 
@@ -47,9 +48,14 @@ export async function finishLogin(email: string, code: string): Promise<{ ok: tr
 }
 
 // Signs out of this device only: the server copy stays and the person can sign back in later. While the session still
-// exists the documents send what is waiting and empty themselves; after that nothing is sent.
+// exists the documents send what is waiting and empty themselves; after that nothing is sent. A storage error there (a
+// full quota) does not keep the person signed in: the session is forgotten anyway, and the error counted.
 export async function signOutDevice(): Promise<void> {
-  await onSignedOut()
+  try {
+    await onSignedOut()
+  } catch {
+    void noteEvent('error')
+  }
   const session = await sessionItem.getValue()
   if (session) await signOut(cfg, session)
   await Promise.all([sessionItem.setValue(null), clearAccountStatus(), forgetLegacySync()])

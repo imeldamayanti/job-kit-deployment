@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { canConfirmDelete, DELETE_WORD } from '../../core/data/state'
 import type { ApiFailure } from '../../core/sync/api'
 import { failureText } from '../../core/sync/messages'
+import { capabilities } from '../../platform/capabilities'
 import { Button } from '../../ui/primitives/Button'
 import { CreditSection, type CreditsProps } from './CreditSection'
 import { TextField } from '../../ui/primitives/TextField'
@@ -197,7 +198,9 @@ function AccountMain({ api, onExport, credits }: { api: AccountApi; onExport: ()
         ) : (
           <div className="flex max-w-[420px] flex-col gap-3">
             <p className="text-[13px] text-text-secondary">
-              Akunmu dan data sinkron dihapus dari server dan tidak bisa dipulihkan. Catatan pembelian dan pemakaian kredit tetap disimpan, tidak lagi terkait dengan akunmu. <b>Data di browser ini tidak ikut terhapus.</b>
+              Akunmu dan data sinkron dihapus dari server dan tidak bisa dipulihkan. Catatan pembelian dan pemakaian kredit tetap disimpan, tidak lagi terkait dengan akunmu.{' '}
+              {/* The web app keeps its copy only for the signed-in account (platform/docs-session.ts onAccountDeleted). */}
+              <b>{capabilities.extension ? 'Data di browser ini tidak ikut terhapus.' : 'Data di browser ini juga ikut dihapus.'}</b>
             </p>
             {credits > 0 && <p role="note" className="text-[13px] font-semibold text-amber-700">Sisa {credits} kredit akan hilang.</p>}
             <TextField label={`Ketik ${DELETE_WORD} untuk melanjutkan`} value={typed} onChange={(e) => setTyped(e.target.value)} />

@@ -6,6 +6,9 @@ import type { ManualInput } from '../../core/applications/applications'
 import type { AppStatus } from '../../core/applications/types'
 import { ApplicationsPage } from './ApplicationsPage'
 
+const caps = vi.hoisted(() => ({ extension: true }))
+vi.mock('../../platform/capabilities', () => ({ capabilities: caps }))
+
 // Looks at every state of the T40 mockup through the dev preview hash, the way a person would.
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -103,6 +106,15 @@ describe('ApplicationsPage states', () => {
     expect(text).toContain('Pilih lowongan di Lowongan, lalu tekan Siapkan lamaran.')
     await act(async () => button('Ke Lowongan')?.click())
     expect(onJobs).toHaveBeenCalled()
+  })
+
+  it('empty on the web: does not mention Buka & isi, which the web does not have', async () => {
+    caps.extension = false
+    const text = await render('empty')
+    caps.extension = true
+
+    expect(text).toContain('Pilih lowongan di Lowongan, lalu tekan Siapkan lamaran.')
+    expect(text).not.toContain('Buka & isi')
   })
 
   it('nomatch: says nothing matches', async () => {

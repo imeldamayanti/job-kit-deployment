@@ -32,9 +32,10 @@ let rows = new Map<DocKind, Row>()
 let maxBytes = Number.POSITIVE_INFINITY
 
 function serve() {
-  vi.mocked(listDocs).mockImplementation(async () => ({
+  // Like the real one: only the kinds asked for, and only when the server holds a newer version.
+  vi.mocked(listDocs).mockImplementation(async (_config, _session, since) => ({
     ok: true,
-    rows: [...rows].map(([kind, row]) => ({ kind, data: clone(row.data), version: row.version })),
+    rows: [...rows].filter(([kind, row]) => since[kind] !== undefined && row.version > since[kind]!).map(([kind, row]) => ({ kind, data: clone(row.data), version: row.version })),
   }))
   vi.mocked(putDoc).mockImplementation(async (_config, _session, kind, data, expected) => {
     if (JSON.stringify(data).length > maxBytes) return { ok: false, reason: 'too-large' }
@@ -262,6 +263,23 @@ describe('setValue', () => {
     expect(putDoc).not.toHaveBeenCalled()
   })
 
+  it('sends and reads nothing while the session belongs to another account than the cache, and stays dirty', async () => {
+    const { store, applications } = await device('a.')
+    vi.mocked(currentSession).mockResolvedValue({ ...session, userId: 'u2' })
+
+    await applications.setValue([app('x')])
+    await pass(store)
+    await store.refreshDocs()
+
+    expect(putDoc).not.toHaveBeenCalled()
+    expect(listDocs).not.toHaveBeenCalled()
+    expect((await store.readDocMeta('applications')).dirty).toEqual(['x'])
+
+    vi.mocked(currentSession).mockResolvedValue(session)
+    await store.refreshDocs()
+    expect(ids('applications')).toEqual(['x'])
+  })
+
   it('drops tombstones older than 90 days on the next write', async () => {
     const { store, applications } = await device('a.')
     await applications.setValue([app('x'), app('y')])
@@ -274,6 +292,24 @@ describe('setValue', () => {
     const meta = await store.readDocMeta('applications')
     expect(meta.tombstones).toEqual({})
     expect(meta.dirty).not.toContain('x')
+  })
+})
+
+describe('refreshDocs', () => {
+  it('asks the server only for the data of kinds newer than the cache', async () => {
+    const a = await device('a.')
+    const b = await device('b.')
+    await a.applications.setValue([app('x')])
+    await pass(a.store)
+
+    await b.store.refreshDocs()
+    expect(vi.mocked(listDocs).mock.calls.at(-1)?.[2]).toEqual({ applications: 0 })
+    expect(await b.applications.getValue()).toEqual([app('x')])
+
+    // Nothing changed since: the version the cache holds is sent, so the server sends no data back.
+    await a.store.refreshDocs()
+    await b.store.refreshDocs()
+    expect(vi.mocked(listDocs).mock.calls.slice(-2).map((call) => call[2])).toEqual([{ applications: 1 }, { applications: 1 }])
   })
 })
 
@@ -371,11 +407,59 @@ describe('storage modules', () => {
     await store.refreshDocs()
 
     expect(await applications.getValue()).toEqual([])
-    expect(Object.keys(await fakeBrowser.storage.local.get(null)).filter((key) => key.includes('docMeta'))).toEqual([])
+    expect(Object.keys(await fakeBrowser.storage.local.get(null)).filter((key) => key.includes('docMeta') || key.includes('docNotices'))).toEqual([])
     expect(fetchSpy).not.toHaveBeenCalled()
     expect(listDocs).not.toHaveBeenCalled()
     expect(putDoc).not.toHaveBeenCalled()
     expect(currentSession).not.toHaveBeenCalled()
+  })
+})
+
+describe('notices raised where no page listens (the background, the side panel)', () => {
+  it('are kept in local:docNotices and reach a page that opens later, or one already open in another context', async () => {
+    // The background: nobody listens there.
+    const background = createDocStore({ keyPrefix: 'n.' })
+    const backgroundFeed = background.defineListDoc<{ id: string }>('feed', 'local:feed')
+    await background.setDocMeta('feed', { userId: 'u1' })
+    // An options page already open: same storage, another JS context.
+    const open = createDocStore({ keyPrefix: 'n.' })
+    open.defineListDoc<{ id: string }>('feed', 'local:feed')
+    const seenOpen: DocNotice[] = []
+    open.watchDocNotices((notice) => seenOpen.push(notice))
+    maxBytes = 10
+
+    await backgroundFeed.setValue([{ id: 'a-long-enough-id' }])
+    await pass(background)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(seenOpen).toEqual([{ type: 'too-large', label: 'Lowongan' }])
+    const stored = (await fakeBrowser.storage.local.get('n.docNotices'))['n.docNotices'] as { id: string; notice: DocNotice }[]
+    expect(stored.map((entry) => entry.notice)).toEqual([{ type: 'too-large', label: 'Lowongan' }])
+
+    // A page opened later gets what is still pending, once.
+    const later = createDocStore({ keyPrefix: 'n.' })
+    const seenLater: { notice: DocNotice; id: string }[] = []
+    later.watchDocNotices((notice, id) => seenLater.push({ notice, id }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(seenLater.map((entry) => entry.notice)).toEqual([{ type: 'too-large', label: 'Lowongan' }])
+
+    // Shown: cleared, so the next page does not show it again.
+    await later.clearDocNotices(seenLater.map((entry) => entry.id))
+    const next: DocNotice[] = []
+    createDocStore({ keyPrefix: 'n.' }).watchDocNotices((notice) => next.push(notice))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(next).toEqual([])
+    expect(seenOpen).toHaveLength(1)
+  })
+
+  it('keeps the 10 most recent, and the same notice still waiting only once', async () => {
+    const store = createDocStore({ keyPrefix: 'm.' })
+    for (let index = 1; index <= 12; index++) await store.raiseDocNotice(conflict(`L${index}`))
+    await store.raiseDocNotice(conflict('L12'))
+    const seen: DocNotice[] = []
+    store.watchDocNotices((notice) => seen.push(notice))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(seen).toEqual(Array.from({ length: 10 }, (_, index) => conflict(`L${index + 3}`)))
   })
 })
 

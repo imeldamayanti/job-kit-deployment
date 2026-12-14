@@ -7,6 +7,9 @@ import { ApplicationDetailPage } from './ApplicationDetailPage'
 import { cvViewFor } from '../../core/tailor/view'
 import type { CvTabState } from './CvTab'
 
+const caps = vi.hoisted(() => ({ extension: true }))
+vi.mock('../../platform/capabilities', () => ({ capabilities: caps }))
+
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let container: HTMLElement | null = null
@@ -72,6 +75,15 @@ describe('ApplicationDetailPage · Ringkasan', () => {
 
     expect(text).toContain('Siap melamar')
     for (const step of ['CV disesuaikan', 'Surat lamaran', 'Buka & isi form']) expect(text).toContain(step)
+  })
+
+  it('on the web, names the last step and its button after opening the posting, not Buka & isi', async () => {
+    caps.extension = false
+    const text = await render('detail')
+    caps.extension = true
+
+    expect(text).toContain('Buka lowongan & lamar')
+    expect(text).not.toContain('Buka & isi')
   })
 
   it('has a status choice with all seven statuses, set to the current one', async () => {

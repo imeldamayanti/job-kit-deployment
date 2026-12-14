@@ -5,6 +5,9 @@ import type { AccountStatus } from '../../core/account/access'
 import type { LedgerEntry } from '../../platform/account'
 import { AccountPage, type AccountApi, type CreditsProps, type TelemetryApi } from './AccountPage'
 
+const caps = vi.hoisted(() => ({ extension: true }))
+vi.mock('../../platform/capabilities', () => ({ capabilities: caps }))
+
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let container: HTMLElement | null = null
@@ -49,6 +52,7 @@ const type = (el: HTMLInputElement, value: string) =>
 afterEach(() => {
   container?.remove()
   container = null
+  caps.extension = true
 })
 
 describe('AccountPage', () => {
@@ -132,6 +136,14 @@ describe('AccountPage', () => {
     expect(a.deleteAccount).toHaveBeenCalled()
     expect(container!.textContent).toContain('Akun dihapus. Data sinkron ikut terhapus; catatan pembelian dan pemakaian kredit tetap disimpan, tidak lagi terkait dengan akunmu.')
     expect(container!.textContent).not.toContain('Semua data online')
+  })
+
+  it('on the web, says the copy in this browser is deleted too', async () => {
+    caps.extension = false
+    await render(api({ load: vi.fn().mockResolvedValue(signedInInfo) }))
+    await click(button('Hapus akun'))
+    expect(container!.textContent).toContain('Data di browser ini juga ikut dihapus.')
+    expect(container!.textContent).not.toContain('tidak ikut terhapus')
   })
 
   it('does not say the account is gone when the server refused', async () => {

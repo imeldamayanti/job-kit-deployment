@@ -25,11 +25,11 @@
 <p>Untuk memakai job-kit kamu harus masuk dengan akun. Tanpa masuk, job-kit hanya menampilkan pratinjau dengan data contoh. Akun dibuat dengan alamat email dan kode sekali pakai.</p>
 <ul>
 <li><b>Yang disimpan di akunmu:</b> alamat email, saldo kredit, dan riwayat pembelian serta pemakaian kredit.</li>
-<li><b>Yang disimpan di server:</b> profil, lowongan, lamaran, CV, dan suratmu, bila kamu masuk. Rinciannya ada di bagian Penyimpanan data di bawah.</li>
+<li><b>Yang disimpan di server:</b> profil, preferensi kerja, lowongan, lamaran, CV, dan suratmu, bila kamu masuk. Rinciannya ada di bagian Penyimpanan data di bawah.</li>
 <li><b>Bila akun dihapus,</b> akunmu dan semua datanya di server dihapus, tetapi catatan pembelian dan pemakaian kredit tetap disimpan untuk pembukuan dan tidak lagi terkait dengan akunmu. Midtrans menyimpan alamat email pembayar pada tiap transaksinya. Sisa kredit ikut hilang.</li>
 </ul>
 <h2>Penyimpanan data</h2>
-<p>Kalau kamu masuk, profil, lowongan, lamaran, CV, dan suratmu disimpan di Supabase (server di Singapura) supaya sama di web dan extension. Hanya akunmu yang bisa membacanya (Row Level Security), tetapi data ini tidak terenkripsi ujung ke ujung. Extension menyimpan salinannya di browser supaya autofill tetap jalan saat offline. Hapus akun menghapus semuanya dari server.</p>
+<p>Kalau kamu masuk, profil, preferensi kerja, lowongan, lamaran, CV, dan suratmu disimpan di Supabase (server di Singapura) supaya sama di web dan extension. Hanya akunmu yang bisa membacanya (Row Level Security), tetapi data ini tidak terenkripsi ujung ke ujung. Extension menyimpan salinannya di browser supaya autofill tetap jalan saat offline. Web app juga menyimpan salinan di browser selama kamu masuk. Hapus akun menghapus semuanya dari server.</p>
 <ul>
 <li><b>Autofill dan import CV PDF.</b> Autofill diisi dari salinan profil di extension tanpa permintaan jaringan. job-kit hanya membaca halaman yang kamu izinkan, dan hanya saat kamu membuka panelnya. PDF dibaca di browser ini dan tidak diunggah; PDF dan Word untuk CV dibuat di browser ini.</li>
 <li><b>Yang diketahui server:</b> alamat emailmu, isi data di atas, serta kapan dan seberapa besar data ditulis.</li>

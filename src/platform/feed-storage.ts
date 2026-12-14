@@ -1,4 +1,5 @@
 import { storage } from 'wxt/utils/storage'
+import { DOCS_SYNC } from '../core/build'
 import type { SaveOutcome } from '../core/profile/autosave'
 import { isQuotaError } from '../core/profile/storage-errors'
 import { createDefaultSettings, normalizeSettings, type FeedSettings } from '../core/feed/settings'
@@ -49,7 +50,14 @@ export async function saveAiKey(key: string): Promise<void> {
   if (state.aiProblem !== null) await saveState({ ...state, aiProblem: null })
 }
 
-// Hapus semua: the feed goes with the profile.
+// Hapus semua: the feed goes with the profile. With an account the feed settings stay: they are the account's
+// "Pengaturan lowongan" on every device, and the website cannot set them again.
 export async function clearFeedData(): Promise<void> {
-  await Promise.all([feedItem.removeValue(), runsItem.removeValue(), settingsItem.removeValue(), keyItem.removeValue(), stateItem.removeValue()])
+  await Promise.all([
+    feedItem.removeValue(),
+    runsItem.removeValue(),
+    ...(DOCS_SYNC ? [] : [settingsItem.removeValue()]),
+    keyItem.removeValue(),
+    stateItem.removeValue(),
+  ])
 }

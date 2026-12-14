@@ -37,7 +37,7 @@ describe('npm run build:web', () => {
     expect(scripts().length).toBeGreaterThan(0)
     for (const file of scripts()) {
       const text = readFileSync(file, 'utf8')
-      for (const forbidden of ['service_role', 'MIDTRANS_SERVER_KEY', 'chrome.runtime']) expect(text.includes(forbidden), `${forbidden} in ${relative(out, file)}`).toBe(false)
+      for (const forbidden of ['service_role', 'sb_secret_', 'MIDTRANS_SERVER_KEY', 'chrome.runtime']) expect(text.includes(forbidden), `${forbidden} in ${relative(out, file)}`).toBe(false)
     }
   })
 

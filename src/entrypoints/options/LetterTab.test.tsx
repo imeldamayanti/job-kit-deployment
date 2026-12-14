@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { letterViewFor, type LetterViewName } from '../../core/letters/view'
 import { LetterTab, type LetterTabState } from './LetterTab'
 
+const caps = vi.hoisted(() => ({ extension: true }))
+vi.mock('../../platform/capabilities', () => ({ capabilities: caps }))
+
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let container: HTMLElement | null = null
@@ -31,6 +34,7 @@ const typeInto = (el: HTMLTextAreaElement, value: string) =>
 afterEach(() => {
   container?.remove()
   container = null
+  caps.extension = true
 })
 
 describe('LetterTab: before there is a letter', () => {
@@ -191,6 +195,13 @@ describe('LetterTab: with a letter', () => {
     expect(text).toContain('Cover letter')
     expect(text).toContain('Surat lamaran')
     expect(text).toContain('Field unggah file tidak disentuh')
+  })
+
+  it('on the web, where nothing fills the form, says to copy the letter instead of Buka & isi', async () => {
+    caps.extension = false
+    const text = await render(state('result'))
+    expect(text).not.toContain('Buka & isi')
+    expect(text).toContain('Salin surat ini lalu tempel di form lamaran di halaman lowongan.')
   })
 
   it('keeps Buat ulang off when the reason is a lasting one, but the letter stays readable', async () => {

@@ -125,7 +125,7 @@ export function ApplicationDetailPage({
   }
   const hasLink = url.trim() !== ''
 
-  const steps = summarySteps(application)
+  const steps = summarySteps(application, capabilities.extension)
   const history = historyOf(application)
   const noText = description.trim() === ''
 

@@ -6,7 +6,7 @@ import type { DocNotice } from '../core/docs/notice'
 import { DOC_LABELS, type DocKind, type ListDoc, type ProfileDoc, type ValueDoc } from '../core/docs/types'
 import type { SectionId } from '../core/profile/sections'
 import type { Profile } from '../core/profile/types'
-import { isConfigured } from '../core/sync/api'
+import { isConfigured, type ApiFailure } from '../core/sync/api'
 import { SUPABASE_CONFIG } from '../core/sync/config'
 import { currentSession, storedUserId } from './session'
 
@@ -38,6 +38,10 @@ export type DocMeta = {
 }
 
 const emptyMeta = (): DocMeta => ({ userId: null, version: 0, dirty: [], stamps: {}, tombstones: {} })
+
+// A notice waiting in `local:docNotices` for a page to show it. Only the most recent ones are kept.
+type PendingNotice = { id: string; notice: DocNotice }
+const MAX_NOTICES = 10
 
 const PUSH_DELAY_MS = 1500
 // Retries after a conflict, on top of the first write.
@@ -132,13 +136,13 @@ export function createDocStore({ keyPrefix = '' }: { keyPrefix?: string } = {}) 
   const locks = new Map<DocKind, Promise<unknown>>()
   const pushes = new Map<DocKind, Promise<unknown>>()
   const timers = new Map<DocKind, ReturnType<typeof setTimeout>>()
-  const listeners = new Set<(notice: DocNotice) => void>()
 
   const prefixed = (key: string) => {
     const colon = key.indexOf(':')
     return `${key.slice(0, colon + 1)}${keyPrefix}${key.slice(colon + 1)}` as `local:${string}`
   }
   const metaKey = (kind: DocKind) => `local:${keyPrefix}docMeta.${kind}` as const
+  const noticesKey = `local:${keyPrefix}docNotices` as const
   const entryOf = (kind: DocKind): Entry => {
     const entry = entries.get(kind)
     if (!entry) throw new Error(`doc kind ${kind} is not defined in this context`)
@@ -163,12 +167,30 @@ export function createDocStore({ keyPrefix = '' }: { keyPrefix?: string } = {}) 
       { key: metaKey(entry.kind), value: meta },
     ])
 
-  function emit(notice: DocNotice) {
-    for (const listener of listeners) listener(notice)
+  // Notices wait in `local:docNotices` (this device only, never one of the synced kinds) until a page shows them: a push or
+  // a refresh in the background or the side panel has nobody listening in its own context. One change at a time here;
+  // a failure to store one never reaches the push or refresh that raised it.
+  let noticeChain: Promise<unknown> = Promise.resolve()
+  const readNotices = async (): Promise<PendingNotice[]> => {
+    const stored = await storage.getItem<PendingNotice[]>(noticesKey)
+    return Array.isArray(stored) ? stored : []
   }
-  function emitLost(labels: string[]) {
+  function changeNotices(change: (pending: PendingNotice[]) => PendingNotice[] | null): Promise<void> {
+    const run = noticeChain.then(async () => {
+      const next = change(await readNotices())
+      if (next !== null) await storage.setItem<PendingNotice[]>(noticesKey, next)
+    })
+    noticeChain = run.catch(() => undefined)
+    return run.catch(() => undefined)
+  }
+  // The same notice still waiting is not added twice (a background refresh that keeps failing while offline).
+  const emit = (notice: DocNotice): Promise<void> =>
+    changeNotices((pending) =>
+      pending.some((entry) => same(entry.notice, notice)) ? null : [...pending, { id: crypto.randomUUID(), notice }].slice(-MAX_NOTICES),
+    )
+  async function emitLost(labels: string[]): Promise<void> {
     const unique = [...new Set(labels)]
-    if (unique.length > 0) emit({ type: 'conflict', labels: unique })
+    if (unique.length > 0) await emit({ type: 'conflict', labels: unique })
   }
 
   // The kind talks to the server only for the account its cache belongs to.
@@ -211,7 +233,8 @@ export function createDocStore({ keyPrefix = '' }: { keyPrefix?: string } = {}) 
       if (meta.dirty.length === 0 || meta.refused === true) return
       if (!(await bound(meta))) return
       const session = await currentSession()
-      if (!session) return
+      // A session of another account than the cache's (switched between the two reads) sends nothing; the kind stays dirty.
+      if (!session || session.userId !== meta.userId) return
       const answer = await putDoc(SUPABASE_CONFIG, session, kind, format.toDoc(value, meta), meta.version)
       // Answers for an account the cache no longer belongs to (signed out or switched meanwhile) are dropped.
       if (answer.ok) {
@@ -231,16 +254,16 @@ export function createDocStore({ keyPrefix = '' }: { keyPrefix?: string } = {}) 
           const [now, current] = await Promise.all([cache.getValue(), readMeta(kind)])
           if (current.userId === meta.userId && same(now, value)) await writeMeta(kind, { ...current, refused: true })
         })
-        emit({ type: 'too-large', label: DOC_LABELS[kind] })
+        await emit({ type: 'too-large', label: DOC_LABELS[kind] })
         return
       }
       // A conflict without the server copy (a bare HTTP 409) cannot be merged: it is sent again on the next refresh.
       if (!('version' in answer) || typeof answer.version !== 'number') return
-      emitLost(await absorb(entry, answer.data, answer.version, meta.userId))
+      await emitLost(await absorb(entry, answer.data, answer.version, meta.userId))
     }
   }
 
-  // Sends what is dirty now. Pushes of one kind run one after another; request() gives up after 15 s, so none waits for long.
+  // Sends what is dirty now. Pushes of one kind run one after another; a document transfer gives up after 60 s, so none waits for long.
   function flush(kind: DocKind): Promise<void> {
     const timer = timers.get(kind)
     if (timer !== undefined) clearTimeout(timer)
@@ -309,18 +332,24 @@ export function createDocStore({ keyPrefix = '' }: { keyPrefix?: string } = {}) 
     defineProfileDoc: (localKey: string, fallback: () => Profile): DocItem<Profile> => define('profile', localKey, profileFormat(fallback)),
     defineValueDoc: <T>(kind: DocKind, localKey: string, fallback: T): DocItem<T> => define(kind, localKey, valueFormat(fallback)),
 
-    // Reads every server row, merges it into the cache, then sends what is still dirty.
-    async refreshDocs(): Promise<void> {
-      if (!DOCS_SYNC || !isConfigured(SUPABASE_CONFIG)) return
+    // Reads the server rows newer than the cache (only those carry their data), merges them in, then sends what is still
+    // dirty. Answers why the server could not be read, so a sign-in can say so; null otherwise (also when there was nothing to do).
+    async refreshDocs(): Promise<ApiFailure | null> {
+      if (!DOCS_SYNC || !isConfigured(SUPABASE_CONFIG)) return null
       const userId = await storedUserId()
-      if (userId === null) return
-      const kinds: DocKind[] = []
-      for (const kind of entries.keys()) if ((await readMeta(kind)).userId === userId) kinds.push(kind)
-      if (kinds.length === 0) return
+      if (userId === null) return null
+      const since: Partial<Record<DocKind, number>> = {}
+      for (const kind of entries.keys()) {
+        const meta = await readMeta(kind)
+        if (meta.userId === userId) since[kind] = meta.version
+      }
+      const kinds = Object.keys(since) as DocKind[]
+      if (kinds.length === 0) return null
       const session = await currentSession()
-      if (!session) return
-      const listed = await listDocs(SUPABASE_CONFIG, session)
-      if (!listed.ok) return
+      // A session of another account than the cache's (switched meanwhile) reads nothing into it.
+      if (!session || session.userId !== userId) return null
+      const listed = await listDocs(SUPABASE_CONFIG, session, since)
+      if (!listed.ok) return listed.reason
       const labels: string[] = []
       for (const kind of kinds) {
         const entry = entries.get(kind)
@@ -328,15 +357,39 @@ export function createDocStore({ keyPrefix = '' }: { keyPrefix?: string } = {}) 
         // An older row than the one already merged is a list read before our own last write landed.
         if (entry && row && row.version > (await readMeta(kind)).version) labels.push(...(await absorb(entry, row.data, row.version, userId)))
       }
-      emitLost(labels)
+      await emitLost(labels)
       await Promise.all(kinds.map(flush))
+      return null
     },
 
-    // Edits here that lost to a newer one from another device, and kinds the server refused as too large.
-    watchDocNotices(cb: (notice: DocNotice) => void): () => void {
-      listeners.add(cb)
-      return () => listeners.delete(cb)
+    // Edits that lost to a newer one from another device, kinds the server refused as too large, and a sign-in that could not
+    // read the account, raised in any context of this device. The ones still waiting come at once, then each new one; every
+    // notice reaches a callback once. `id` is for clearDocNotices once the notice was shown.
+    watchDocNotices(cb: (notice: DocNotice, id: string) => void): () => void {
+      const seen = new Set<string>()
+      let stopped = false
+      const deliver = (pending: unknown) => {
+        if (stopped || !Array.isArray(pending)) return
+        for (const { id, notice } of pending as PendingNotice[]) {
+          if (seen.has(id)) continue
+          seen.add(id)
+          cb(notice, id)
+        }
+      }
+      void readNotices().then(deliver, () => undefined)
+      const unwatch = storage.watch<PendingNotice[]>(noticesKey, deliver)
+      return () => {
+        stopped = true
+        unwatch()
+      }
     },
+
+    // The page showed these: they are not shown again, here or in another page.
+    clearDocNotices: (ids: string[]): Promise<void> =>
+      changeNotices((pending) => (pending.some((entry) => ids.includes(entry.id)) ? pending.filter((entry) => !ids.includes(entry.id)) : null)),
+
+    // For a sign-in that could not read the account (platform/docs-session.ts), and for tests.
+    raiseDocNotice: (notice: DocNotice): Promise<void> => emit(notice),
 
     // Settles once every push started so far has ended (for tests, and for a last send before signing out).
     async whenPushed(): Promise<void> {
@@ -409,6 +462,9 @@ export const defineProfileDoc = docs.defineProfileDoc
 export const defineValueDoc = docs.defineValueDoc
 export const refreshDocs = docs.refreshDocs
 export const watchDocNotices = docs.watchDocNotices
+export const clearDocNotices = docs.clearDocNotices
+// The account's copy could not be read at sign-in: the page says why instead of showing an empty workspace without a word.
+export const reportDocFailure = (reason: ApiFailure): Promise<void> => docs.raiseDocNotice({ type: 'failed', reason })
 export const whenPushed = docs.whenPushed
 export const pushNow = docs.pushNow
 export const readDocMeta = docs.readDocMeta

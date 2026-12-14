@@ -9,11 +9,13 @@ vi.mock('./docs-session', () => ({
   onSignedOut: vi.fn(async () => undefined),
   onAccountDeleted: vi.fn(async () => undefined),
 }))
+vi.mock('./telemetry', () => ({ noteEvent: vi.fn(async () => undefined) }))
 
 import * as sync from './sync'
 import { deleteMyAccount, finishLogin, loadAccount, signOutDevice } from './sync'
 import { forgetOtherAccount, onAccountDeleted, onSignedIn, onSignedOut } from './docs-session'
 import { sessionItem } from './session'
+import { noteEvent } from './telemetry'
 import { loadProfile, saveProfile } from './storage'
 import { storage } from 'wxt/utils/storage'
 
@@ -109,6 +111,17 @@ describe('signOutDevice', () => {
     expect(await storage.getItem('local:accountStatus')).toBeNull()
     expect(await fakeBrowser.storage.local.get(['syncState', 'syncLastAt'])).toEqual({})
     expect(await fakeBrowser.storage.session.get('syncKey')).toEqual({})
+  })
+  it('still signs out when emptying the documents fails, and records the error', async () => {
+    await finishLogin('a@b.co', '123456')
+    vi.mocked(noteEvent).mockClear()
+    vi.mocked(onSignedOut).mockRejectedValueOnce(new Error('QuotaExceededError'))
+
+    await expect(signOutDevice()).resolves.toBeUndefined()
+
+    expect(signedOutOnServer).toBe(true)
+    expect((await loadAccount()).email).toBeNull()
+    expect(noteEvent).toHaveBeenCalledWith('error')
   })
 })
 

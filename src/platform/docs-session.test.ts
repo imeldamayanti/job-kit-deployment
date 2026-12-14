@@ -16,6 +16,8 @@ vi.mock('../core/build', async (importOriginal) => ({
 vi.mock('../core/sync/config', () => ({ SUPABASE_CONFIG: { url: 'https://abc.supabase.co', key: 'sb_publishable_test' } }))
 vi.mock('../core/docs/api', () => ({ listDocs: vi.fn(), putDoc: vi.fn() }))
 vi.mock('./session', () => ({ currentSession: vi.fn(), storedUserId: vi.fn() }))
+const caps = vi.hoisted(() => ({ extension: true }))
+vi.mock('./capabilities', () => ({ capabilities: caps }))
 
 import { listDocs, putDoc } from '../core/docs/api'
 import { loadApplicationData, saveApplications } from './application-storage'
@@ -40,9 +42,12 @@ const rowsOf = (userId: string) => {
 const session = (userId: string): Session => ({ accessToken: `at-${userId}`, refreshToken: 'rt', expiresAt: 9_999_999_999, userId, email: `${userId}@b.co` })
 
 function serve() {
-  vi.mocked(listDocs).mockImplementation(async (_config, s) => ({
+  // Like the real one: only the kinds asked for, and only when the server holds a newer version.
+  vi.mocked(listDocs).mockImplementation(async (_config, s, since) => ({
     ok: true,
-    rows: [...rowsOf(s.userId)].map(([kind, row]) => ({ kind, data: clone(row.data), version: row.version })),
+    rows: [...rowsOf(s.userId)]
+      .filter(([kind, row]) => since[kind] !== undefined && row.version > since[kind]!)
+      .map(([kind, row]) => ({ kind, data: clone(row.data), version: row.version })),
   }))
   vi.mocked(putDoc).mockImplementation(async (_config, s, kind, data, expected) => {
     const rows = rowsOf(s.userId)
@@ -85,6 +90,7 @@ async function legacy(applications: Application[]) {
 beforeEach(() => {
   fakeBrowser.reset()
   flags.docsSync = true
+  caps.extension = true
   accounts = new Map()
   signedIn = null
   vi.mocked(listDocs).mockReset()
@@ -107,6 +113,9 @@ async function signInAs(userId: string) {
   signedIn = userId
   return onSignedIn(userId)
 }
+// The notices waiting for a page to show them (platform/docs.ts).
+const pendingNotices = async () =>
+  (((await fakeBrowser.storage.local.get('docNotices')).docNotices ?? []) as { notice: unknown }[]).map((entry) => entry.notice)
 // Every request the server got for one account.
 const putsFor = (userId: string) => vi.mocked(putDoc).mock.calls.filter((call) => call[1].userId === userId)
 async function expectAllSixEmpty() {
@@ -226,6 +235,68 @@ describe('onSignedIn: the first sign-in with data on this device', () => {
 
     expect(await checkFirstSync()).toEqual([])
     expect(serverIds('u1', 'applications')).toEqual(['x'])
+  })
+})
+
+describe('a sign-in that cannot read the account says so', () => {
+  it('another account was here: the emptied workspace comes with a notice', async () => {
+    await legacy([app('a1')])
+    for (const kind of KINDS) await setDocMeta(kind, { userId: 'A' })
+    vi.mocked(listDocs).mockResolvedValue({ ok: false, reason: 'network' })
+
+    signedIn = 'B'
+    await onSignedIn('B')
+
+    expect(await localIds()).toEqual([])
+    expect(await pendingNotices()).toEqual([{ type: 'failed', reason: 'network' }])
+  })
+
+  it('the first sign-in in a new browser: a notice instead of an empty workspace without a word', async () => {
+    vi.mocked(listDocs).mockResolvedValue({ ok: false, reason: 'server' })
+
+    signedIn = 'u1'
+    await onSignedIn('u1')
+
+    expect(await pendingNotices()).toEqual([{ type: 'failed', reason: 'server' }])
+  })
+
+  it('a refresh of kinds already bound that fails says nothing (the next one tries again)', async () => {
+    signedIn = 'u1'
+    for (const kind of KINDS) await setDocMeta(kind, { userId: 'u1' })
+    vi.mocked(listDocs).mockResolvedValue({ ok: false, reason: 'network' })
+
+    await onSignedIn('u1')
+
+    expect(await pendingNotices()).toEqual([])
+  })
+})
+
+describe('a session of another account than the stored one (switched meanwhile)', () => {
+  it('the first sign-in reads and binds nothing', async () => {
+    await legacy([app('x')])
+    signedIn = 'u1'
+    vi.mocked(currentSession).mockResolvedValue(session('u2'))
+
+    expect(await onSignedIn('u1')).toEqual({ conflicts: [] })
+
+    expect(listDocs).not.toHaveBeenCalled()
+    expect(putDoc).not.toHaveBeenCalled()
+    expect((await readDocMeta('applications')).userId).toBeNull()
+  })
+
+  it('resolveFirstSync rejects and writes nothing', async () => {
+    await legacy([app('l1')])
+    rowsOf('u1').set('applications', { data: listRow([app('s1')]), version: 2 })
+    signedIn = 'u1'
+    await onSignedIn('u1')
+    vi.mocked(listDocs).mockClear()
+    vi.mocked(currentSession).mockResolvedValue(session('u2'))
+
+    await expect(resolveFirstSync({ applications: 'local' })).rejects.toThrow()
+
+    expect(listDocs).not.toHaveBeenCalled()
+    expect(putDoc).not.toHaveBeenCalled()
+    expect((await readDocMeta('applications')).userId).toBeNull()
   })
 })
 
@@ -361,6 +432,28 @@ describe('onAccountDeleted', () => {
 
     expect(await localIds()).toEqual(['x'])
     expect(serverIds('u2', 'applications')).toEqual(['x'])
+  })
+})
+
+describe('onAccountDeleted on the web', () => {
+  it('empties all six kinds with no owner and no tombstones, sends nothing, and the next account gets none of it', async () => {
+    caps.extension = false
+    signedIn = 'u1'
+    await legacy([app('x')])
+    await saveProfile(setPersonalField(createEmptyProfile(), 'firstName', 'Ani'))
+    await onSignedIn('u1')
+    await vi.waitFor(async () => expect(serverIds('u1', 'applications')).toEqual(['x']))
+    vi.mocked(putDoc).mockClear()
+
+    await onAccountDeleted()
+
+    await expectAllSixEmpty()
+    for (const kind of KINDS) expect(await readDocMeta(kind)).toEqual({ userId: null, version: 0, dirty: [], stamps: {}, tombstones: {} })
+    signedIn = 'u2'
+    await onSignedIn('u2')
+    expect(sent()).not.toContain('Ani')
+    expect(sent()).not.toContain('"x"')
+    expect(serverIds('u2', 'applications')).toBeUndefined()
   })
 })
 

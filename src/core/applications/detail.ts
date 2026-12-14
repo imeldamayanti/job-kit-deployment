@@ -42,13 +42,16 @@ function madeNote(app: Application, type: 'cv' | 'letter'): string {
   return day ? `Dibuat ${day}` : 'Dibuat'
 }
 
-// "Siap melamar" (Ringkasan): not a wizard, only what is done and what comes next.
-export function summarySteps(app: Application): SummaryStep[] {
+// "Siap melamar" (Ringkasan): not a wizard, only what is done and what comes next. `canFill` is false on the website,
+// which opens the posting but has no extension to fill its form.
+export function summarySteps(app: Application, canFill = true): SummaryStep[] {
   const sent = appliedLabel(app)
   const steps = [
     { id: 'cv' as const, title: 'CV disesuaikan', done: app.cvId !== null, note: app.cvId !== null ? madeNote(app, 'cv') : 'Belum dibuat' },
     { id: 'letter' as const, title: 'Surat lamaran', done: app.letterId !== null, note: app.letterId !== null ? madeNote(app, 'letter') : 'Belum dibuat' },
-    { id: 'fill' as const, title: 'Buka & isi form', done: sent !== '', note: sent || 'Form diisi dari profil; surat ikut bila field-nya ada.' },
+    canFill
+      ? { id: 'fill' as const, title: 'Buka & isi form', done: sent !== '', note: sent || 'Form diisi dari profil; surat ikut bila field-nya ada.' }
+      : { id: 'fill' as const, title: 'Buka lowongan & lamar', done: sent !== '', note: sent || 'Isi form lamaran di halaman lowongan.' },
   ]
   const next = steps.findIndex((step) => !step.done)
   return steps.map((step, index) => ({ ...step, current: index === next }))
