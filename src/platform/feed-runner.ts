@@ -30,7 +30,9 @@ export type RunHandle = { status: RunStart; finished: Promise<void> }
 // The server build never asks an AI here: the daily feed is scored by rules, and "Nilai dengan AI" is the person's own, paid action.
 export async function executeRun({ auto }: { auto: boolean }): Promise<RunHandle> {
   const none = { finished: Promise.resolve() }
-  if (AI_MODE === 'server' && (await storedUserId()) === null) return { status: 'signed-out', ...none }
+  // The account the run works for; its result is written only if that account is still the one signed in at the end.
+  const owner = await storedUserId()
+  if (AI_MODE === 'server' && owner === null) return { status: 'signed-out', ...none }
   const now = new Date()
   const [profile, settings, key, feed, runs, state] = await Promise.all([
     loadProfile(), loadSettings(), AI_MODE === 'byok' ? loadAiKey() : Promise.resolve(''), loadFeed(), loadRuns(), loadState(),
@@ -53,6 +55,12 @@ export async function executeRun({ auto }: { auto: boolean }): Promise<RunHandle
         ],
         onStage: stage,
       })
+      // Signed out, or another account signed in, while the run was going: its jobs were scored for someone else's
+      // profile and must not land in the cache the next account reads (or uploads). Dropped; the run just ends.
+      if ((await storedUserId()) !== owner) {
+        await saveState({ ...(await loadState()), running: false, stage: 'idle' })
+        return
+      }
       await saveFeed(result.feed)
       await saveRuns(result.runs)
       const done = new Date().toISOString()

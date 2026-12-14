@@ -8,7 +8,7 @@ import { SUPABASE_CONFIG } from '../core/sync/config'
 import './application-storage'
 import './feed-storage'
 import './storage'
-import { adoptLocalDoc, localDocSize, pushNow, readDocMeta, refreshDocs, remoteDocSize, resetDoc, setDocMeta } from './docs'
+import { adoptLocalDoc, localDocSize, pushNow, readDocMeta, refreshDocs, remoteDocSize, resetDoc, setDocMeta, type DocMeta } from './docs'
 import { currentSession, storedUserId } from './session'
 
 // Ties the cached documents to the account that is signed in (spec "Migrasi dari data lokal dan sync lama"):
@@ -23,13 +23,16 @@ const SIGN_OUT_PUSH_MS = 3000
 
 const active = () => DOCS_SYNC && isConfigured(SUPABASE_CONFIG)
 
-// The cache belongs to another account (one that was signed in here and did not sign out, e.g. its session ran out):
-// all six kinds are emptied, never uploaded, and bound to `userId` so the next refresh fills them from its own copy.
-// Local only, so it runs before the new session is stored.
+// The cache belongs to another account: one that is or was signed in here (`userId`), one that signed out and left data
+// held for it (`heldFor`), or, for data from before this version that carries neither, the account of the session still
+// stored when the new one signs in (the old encrypted sync's). Then all six kinds are emptied, never uploaded, and bound to
+// `userId` so the next refresh fills them from its own copy. Local only: finishLogin runs it before storing the new session.
+// Data that never belonged to any account (no owner, no held-for, no old session) stays this device's own.
 export async function forgetOtherAccount(userId: string): Promise<boolean> {
   if (!active()) return false
-  const metas = await Promise.all(KINDS.map(readDocMeta))
-  if (!metas.some((meta) => meta.userId !== null && meta.userId !== userId)) return false
+  const [metas, previous] = await Promise.all([Promise.all(KINDS.map(readDocMeta)), storedUserId()])
+  const ownerOf = (meta: DocMeta) => meta.userId ?? meta.heldFor ?? previous
+  if (!metas.some((meta) => { const owner = ownerOf(meta); return owner !== null && owner !== undefined && owner !== userId })) return false
   for (const kind of KINDS) await resetDoc(kind, userId)
   return true
 }
@@ -111,16 +114,20 @@ export async function resolveFirstSync(choices: FirstSyncChoices): Promise<void>
 // Called before the session is forgotten. What is still waiting is sent once (not waited on for long), then every kind
 // this account owns is emptied, with its metadata, so the next person here starts clean and nothing is sent afterwards.
 // Kept on this device instead: a kind the server did not get yet (offline; still marked as this account, so it goes out if
-// the same person signs in again, and is emptied if someone else does), and data never given to an account (a first-sync
-// choice still open). Builds without sync have no account data to empty.
+// the same person signs in again), and data never given to an account (a first-sync choice still open).
+// All six kinds record the account as `heldFor`, so nothing left here, or written later (a feed run that was still going),
+// reaches another account: that sign-in empties them (forgetOtherAccount). Builds without sync have no account data.
 export async function onSignedOut(): Promise<void> {
   if (!active()) return
   let timer: ReturnType<typeof setTimeout> | undefined
   await Promise.race([pushNow(), new Promise<void>((resolve) => (timer = setTimeout(resolve, SIGN_OUT_PUSH_MS)))])
   clearTimeout(timer)
-  for (const kind of KINDS) {
-    const meta = await readDocMeta(kind)
-    if (meta.userId !== null && meta.dirty.length === 0) await resetDoc(kind, null)
+  const metas = await Promise.all(KINDS.map(readDocMeta))
+  const owner = (await storedUserId()) ?? metas.find((meta) => meta.userId !== null)?.userId ?? null
+  for (const [index, kind] of KINDS.entries()) {
+    const meta = metas[index]!
+    if (meta.userId !== null && meta.dirty.length === 0) await resetDoc(kind, null, owner)
+    else if (owner !== null) await setDocMeta(kind, { heldFor: owner })
   }
 }
 
@@ -128,5 +135,5 @@ export async function onSignedOut(): Promise<void> {
 // account: the next sign-in treats it like data from before any account (upload, or ask).
 export async function onAccountDeleted(): Promise<void> {
   if (!active()) return
-  for (const kind of KINDS) await setDocMeta(kind, { userId: null, version: 0, dirty: [] })
+  for (const kind of KINDS) await setDocMeta(kind, { userId: null, heldFor: null, version: 0, dirty: [] })
 }

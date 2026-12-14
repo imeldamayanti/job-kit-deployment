@@ -32,6 +32,9 @@ export type DocMeta = {
   tombstones: Record<string, string>
   // The server refused the current content as too large: it is not sent again until the content changes.
   refused?: boolean
+  // The account that signed out last while this cache was its own (or held data for it). Another account signing in
+  // empties it instead of uploading it; the same account signing in again carries on. Set by sign-out (Task 4).
+  heldFor?: string | null
 }
 
 const emptyMeta = (): DocMeta => ({ userId: null, version: 0, dirty: [], stamps: {}, tombstones: {} })
@@ -385,13 +388,14 @@ export function createDocStore({ keyPrefix = '' }: { keyPrefix?: string } = {}) 
     },
 
     // Empties the cache and its metadata in one write, with no tombstones, so nothing of it is ever sent. With a `userId`
-    // the empty kind is bound to that account and the next refreshDocs fills it from the server copy.
-    resetDoc(kind: DocKind, userId: string | null): Promise<void> {
+    // the empty kind is bound to that account and the next refreshDocs fills it from the server copy. `heldFor` records
+    // the account that just signed out, so whatever is written here later is not taken for another account's.
+    resetDoc(kind: DocKind, userId: string | null, heldFor: string | null = null): Promise<void> {
       const entry = entryOf(kind)
       const timer = timers.get(kind)
       if (timer !== undefined) clearTimeout(timer)
       timers.delete(kind)
-      return locked(kind, () => writeBoth(entry, entry.format.fallback(), { ...emptyMeta(), userId }))
+      return locked(kind, () => writeBoth(entry, entry.format.fallback(), { ...emptyMeta(), userId, ...(heldFor === null ? {} : { heldFor }) }))
     },
   }
 }

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeBrowser } from 'wxt/testing/fake-browser'
 import type { Application } from '../core/applications/types'
 import { DOC_LABELS, type DocKind, type ListDoc } from '../core/docs/types'
@@ -20,7 +20,7 @@ vi.mock('./session', () => ({ currentSession: vi.fn(), storedUserId: vi.fn() }))
 import { listDocs, putDoc } from '../core/docs/api'
 import { loadApplicationData, saveApplications } from './application-storage'
 import { readDocMeta, setDocMeta } from './docs'
-import { checkFirstSync, onAccountDeleted, onSignedIn, onSignedOut, resolveFirstSync } from './docs-session'
+import { checkFirstSync, forgetOtherAccount, onAccountDeleted, onSignedIn, onSignedOut, resolveFirstSync } from './docs-session'
 import { loadFeed, loadSettings } from './feed-storage'
 import { currentSession, storedUserId } from './session'
 import { loadProfile, saveProfile } from './storage'
@@ -95,6 +95,29 @@ beforeEach(() => {
   vi.mocked(storedUserId).mockReset()
   vi.mocked(storedUserId).mockImplementation(async () => signedIn)
 })
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+// What finishLogin does: the cache of another account is emptied while the previous session (if any) is still stored,
+// then the new session is stored and the first sync runs.
+async function signInAs(userId: string) {
+  await forgetOtherAccount(userId)
+  signedIn = userId
+  return onSignedIn(userId)
+}
+// Every request the server got for one account.
+const putsFor = (userId: string) => vi.mocked(putDoc).mock.calls.filter((call) => call[1].userId === userId)
+async function expectAllSixEmpty() {
+  const data = await loadApplicationData()
+  expect(data.applications).toEqual([])
+  expect(data.cvs).toEqual([])
+  expect(data.letters).toEqual([])
+  expect((await loadProfile()).personal.firstName).toBe('')
+  expect(await loadFeed()).toEqual([])
+  expect(await loadSettings()).toEqual(normalizeSettings(createDefaultSettings()))
+}
 
 describe('onSignedIn: another account signs in on this browser', () => {
   it('empties the cache of the account that was here, uploads none of it, and fills it from the new account', async () => {
@@ -282,6 +305,7 @@ describe('onSignedOut', () => {
 
   it('keeps an edit the server did not get on this device, still marked as this account, and sends nothing after', async () => {
     await signedInWith([app('x')])
+    vi.useFakeTimers()
     vi.mocked(putDoc).mockResolvedValue({ ok: false, reason: 'network' })
     await saveApplications([app('x'), app('y')])
 
@@ -289,20 +313,29 @@ describe('onSignedOut', () => {
     signedIn = null
     vi.mocked(putDoc).mockClear()
     await saveApplications([app('x'), app('y'), app('z')])
-    await new Promise((resolve) => setTimeout(resolve, 1600))
+    await vi.advanceTimersByTimeAsync(1600)
 
     expect(await localIds()).toEqual(['x', 'y', 'z'])
     expect((await readDocMeta('applications')).userId).toBe('u1')
     expect(putDoc).not.toHaveBeenCalled()
   })
 
-  it('keeps data this device never gave to an account (a first-sync choice still open)', async () => {
+  it('keeps data this device never gave to an account (a first-sync choice still open), held for that account', async () => {
     rowsOf('u1').set('applications', { data: listRow([app('s1')]), version: 1 })
     await signedInWith([app('l1')])
 
     await onSignedOut()
 
     expect(await localIds()).toEqual(['l1'])
+    expect((await readDocMeta('applications')).heldFor).toBe('u1')
+  })
+
+  it('records the signed-out account on all six kinds', async () => {
+    await signedInWith([app('x')])
+
+    await onSignedOut()
+
+    for (const kind of KINDS) expect((await readDocMeta(kind)).heldFor).toBe('u1')
   })
 
   it('empties nothing in builds without sync', async () => {
@@ -328,5 +361,85 @@ describe('onAccountDeleted', () => {
 
     expect(await localIds()).toEqual(['x'])
     expect(serverIds('u2', 'applications')).toEqual(['x'])
+  })
+})
+
+describe('the data of the account that signed out never reaches the next one', () => {
+  it('A signs out with an edit the server did not get; B signs in: all six kinds are empty and nothing is sent for B', async () => {
+    signedIn = 'A'
+    await saveProfile(setPersonalField(createEmptyProfile(), 'firstName', 'Ani'))
+    await legacy([app('a1')])
+    await onSignedIn('A')
+    vi.mocked(putDoc).mockResolvedValue({ ok: false, reason: 'network' })
+    await saveApplications([app('a1'), app('a2')])
+    await onSignedOut()
+    signedIn = null
+    serve()
+
+    await signInAs('B')
+
+    await expectAllSixEmpty()
+    expect(putsFor('B')).toEqual([])
+    expect(rowsOf('B').size).toBe(0)
+  })
+
+  it('the same, for a kind never bound because its first-sync choice was still open', async () => {
+    rowsOf('A').set('applications', { data: listRow([app('s1')]), version: 1 })
+    await legacy([app('l1')])
+    expect((await signInAs('A')).conflicts).toHaveLength(1)
+    await saveApplications([app('l1'), app('l2')])
+    await onSignedOut()
+    signedIn = null
+
+    await signInAs('B')
+
+    await expectAllSixEmpty()
+    expect(putsFor('B')).toEqual([])
+  })
+
+  it('a feed written after the sign-out (a run that was still going) is not given to B either', async () => {
+    await legacy([app('a1')])
+    await signInAs('A')
+    await onSignedOut()
+    signedIn = null
+    await fakeBrowser.storage.local.set({ feed: [{ id: 'late-job' }] })
+
+    await signInAs('B')
+
+    expect(await loadFeed()).toEqual([])
+    expect(putsFor('B')).toEqual([])
+  })
+
+  it('A signs out, then A signs back in: the unsent edit is kept and sent', async () => {
+    await legacy([app('x')])
+    await signInAs('A')
+    vi.mocked(putDoc).mockResolvedValue({ ok: false, reason: 'network' })
+    await saveApplications([app('x'), app('y')])
+    await onSignedOut()
+    signedIn = null
+    serve()
+
+    await signInAs('A')
+
+    expect(await localIds()).toEqual(['x', 'y'])
+    expect(serverIds('A', 'applications')).toEqual(['x', 'y'])
+  })
+
+  it('data from before this version with the old session still stored belongs to that session\'s account, not to B', async () => {
+    await legacy([app('old')])
+    signedIn = 'A' // the session the old encrypted sync left behind
+
+    await signInAs('B')
+
+    expect(await localIds()).toEqual([])
+    expect(putsFor('B')).toEqual([])
+  })
+
+  it('data that never belonged to an account (no owner, no old session) is still offered to whoever signs in first', async () => {
+    await legacy([app('mine')])
+
+    await signInAs('B')
+
+    expect(serverIds('B', 'applications')).toEqual(['mine'])
   })
 })

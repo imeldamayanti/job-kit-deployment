@@ -63,6 +63,25 @@ describe('executeRun in the server build', () => {
     expect(scoredWhenSent).toBe(true)
   })
 
+  it('drops its result when the person signs out during the run: the feed cache is left as it was', async () => {
+    vi.mocked(storedUserId).mockResolvedValueOnce('u1').mockResolvedValue(null)
+    const before = await loadFeed()
+    const handle = await executeRun({ auto: true })
+    await handle.finished
+    expect(await loadFeed()).toEqual(before)
+    expect((await loadState()).running).toBe(false)
+    expect((await loadState()).lastRunAt).toBe('')
+  })
+
+  it('drops its result when another account signed in during the run', async () => {
+    vi.mocked(storedUserId).mockResolvedValueOnce('u1').mockResolvedValue('u2')
+    const before = await loadFeed()
+    const handle = await executeRun({ auto: true })
+    await handle.finished
+    expect(await loadFeed()).toEqual(before)
+    expect((await loadState()).running).toBe(false)
+  })
+
   it('does not run when nobody is signed in', async () => {
     vi.mocked(storedUserId).mockResolvedValue(null)
     const handle = await executeRun({ auto: true })
