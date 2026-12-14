@@ -8,7 +8,8 @@ import type { ApiFailure } from '../sync/api'
 export type DocNotice = { type: 'conflict'; labels: string[] } | { type: 'too-large'; label: string } | { type: 'failed'; reason: ApiFailure }
 
 export function docNoticeText(notice: DocNotice): string {
-  if (notice.type === 'failed') return failureText(notice.reason)
+  // Sign-in already succeeded here, so the reasons that read as login advice (rejected code, expired session) get one text.
+  if (notice.type === 'failed') return notice.reason === 'network' ? failureText('network') : 'Data akunmu belum bisa dibaca. Coba muat ulang halaman sebentar lagi.'
   if (notice.type === 'too-large') return `${notice.label} terlalu besar untuk disimpan di akunmu. Perubahan tetap tersimpan di perangkat ini.`
   return `Ada perubahan dari perangkat lain. Versi terbaru dipakai untuk: ${notice.labels.join(', ')}.`
 }

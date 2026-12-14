@@ -260,9 +260,31 @@ describe('a sign-in that cannot read the account says so', () => {
     expect(await pendingNotices()).toEqual([{ type: 'failed', reason: 'server' }])
   })
 
-  it('a refresh of kinds already bound that fails says nothing (the next one tries again)', async () => {
+  it('switching accounts through the real sign-in order: a failed first read comes with a notice', async () => {
+    await legacy([app('a1')])
+    for (const kind of KINDS) await setDocMeta(kind, { userId: 'A' })
+    vi.mocked(listDocs).mockResolvedValue({ ok: false, reason: 'network' })
+
+    await signInAs('B')
+
+    expect(await localIds()).toEqual([])
+    expect(await pendingNotices()).toEqual([{ type: 'failed', reason: 'network' }])
+  })
+
+  it('switching accounts through the real sign-in order: a successful read gives no notice', async () => {
+    await legacy([app('a1')])
+    for (const kind of KINDS) await setDocMeta(kind, { userId: 'A' })
+    rowsOf('B').set('applications', { data: listRow([app('b1')]), version: 1 })
+
+    await signInAs('B')
+
+    expect(await localIds()).toEqual(['b1'])
+    expect(await pendingNotices()).toEqual([])
+  })
+
+  it('a refresh of kinds already bound and already read that fails says nothing (the next one tries again)', async () => {
     signedIn = 'u1'
-    for (const kind of KINDS) await setDocMeta(kind, { userId: 'u1' })
+    for (const kind of KINDS) await setDocMeta(kind, { userId: 'u1', version: 3 })
     vi.mocked(listDocs).mockResolvedValue({ ok: false, reason: 'network' })
 
     await onSignedIn('u1')

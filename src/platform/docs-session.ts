@@ -76,7 +76,10 @@ async function signIn(userId: string): Promise<{ conflicts: FirstSyncConflict[] 
     await refreshDocs()
     return { conflicts }
   }
-  await refreshDocs()
+  const failure = await refreshDocs()
+  // finishLogin already emptied and bound another account's cache, so nothing is `open` here; if the very first read of
+  // the account's copy fails (every kind still at version 0) the workspace is empty, and the page says why.
+  if (failure !== null && metas.every((meta) => meta.version === 0)) await reportDocFailure(failure)
   return none
 }
 
