@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeBrowser } from 'wxt/testing/fake-browser'
 import type { Application } from '../core/applications/types'
+import { docNoticeText, type DocNotice } from '../core/docs/notice'
 import type { DocKind, ListDoc } from '../core/docs/types'
 import type { Job } from '../core/feed/types'
 import { createEmptyProfile, setPersonalField } from '../core/profile/profile'
@@ -18,7 +19,7 @@ vi.mock('../core/docs/api', () => ({ listDocs: vi.fn(), putDoc: vi.fn() }))
 vi.mock('./session', () => ({ currentSession: vi.fn(), storedUserId: vi.fn() }))
 
 import { listDocs, putDoc } from '../core/docs/api'
-import { createDocStore, refreshDocsOnVisible, setDocMeta } from './docs'
+import { createDocStore, refreshDocs, refreshDocsOnVisible, setDocMeta, watchDocNotices, whenPushed, type DocStore } from './docs'
 import { loadFeed, saveFeed } from './feed-storage'
 import { currentSession, storedUserId } from './session'
 
@@ -66,17 +67,18 @@ const ids = (kind: DocKind) => serverList(kind)?.items.map((item) => item.id)
 async function device(prefix: string) {
   const store = createDocStore({ keyPrefix: prefix })
   const applications = store.defineListDoc<Application>('applications', 'local:applications')
-  const notices: string[][] = []
+  const notices: DocNotice[] = []
   store.watchDocNotices((labels) => notices.push(labels))
   await store.setDocMeta('applications', { userId: 'u1' })
   return { store, applications, notices }
 }
 
-// setValue waits for the debounced push; this lets the 1.5 s pass.
-async function settle<T>(pending: Promise<T>): Promise<T> {
+// setValue returns once the cache is written; this lets the 1.5 s debounce pass and waits for the pushes it started.
+async function pass(...stores: Pick<DocStore, 'whenPushed'>[]): Promise<void> {
   await vi.advanceTimersByTimeAsync(1500)
-  return pending
+  await Promise.all(stores.map((store) => store.whenPushed()))
 }
+const conflict = (...labels: string[]): DocNotice => ({ type: 'conflict', labels })
 
 beforeEach(() => {
   fakeBrowser.reset()
@@ -101,39 +103,66 @@ afterEach(() => {
 
 describe('setValue', () => {
   it('writes the cache at once and the server 1.5 s later', async () => {
-    const { applications } = await device('a.')
+    const { store, applications } = await device('a.')
     const seen: string[][] = []
     applications.watch((list) => seen.push(list.map((item) => item.id)))
 
-    const pending = applications.setValue([app('x')])
-    await vi.advanceTimersByTimeAsync(1400)
-    expect(putDoc).not.toHaveBeenCalled()
+    await applications.setValue([app('x')])
     expect(await applications.getValue()).toEqual([app('x')])
     expect(seen).toEqual([['x']])
+    await vi.advanceTimersByTimeAsync(1400)
+    expect(putDoc).not.toHaveBeenCalled()
 
-    await settle(pending)
+    await pass(store)
     expect(rows.get('applications')?.version).toBe(1)
     expect(ids('applications')).toEqual(['x'])
     expect(putDoc).toHaveBeenCalledTimes(1)
   })
 
-  it('sends rapid edits as one write', async () => {
+  it('returns before the server answers, even when it never does', async () => {
     const { applications } = await device('a.')
+    vi.mocked(putDoc).mockImplementation(() => new Promise(() => {}))
 
-    const first = applications.setValue([app('x')])
+    await applications.setValue([app('x')])
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(putDoc).toHaveBeenCalledTimes(1)
+    await applications.setValue([app('x'), app('y')])
+
+    expect((await applications.getValue()).map((item) => item.id)).toEqual(['x', 'y'])
+  })
+
+  it('sends a later edit once a request that hung has timed out', async () => {
+    const { store, applications } = await device('a.')
+    // The first request ends only when request() gives up after 15 s, as a network failure.
+    vi.mocked(putDoc).mockImplementationOnce(() => new Promise((resolve) => setTimeout(() => resolve({ ok: false, reason: 'network' }), 15_000)))
+
+    await applications.setValue([app('x')])
+    await vi.advanceTimersByTimeAsync(1500)
+    await applications.setValue([app('x'), app('y')])
+    await vi.advanceTimersByTimeAsync(15_000)
+    await store.whenPushed()
+
+    expect(ids('applications')).toEqual(['x', 'y'])
+  })
+
+  it('sends rapid edits as one write', async () => {
+    const { store, applications } = await device('a.')
+
+    await applications.setValue([app('x')])
     await vi.advanceTimersByTimeAsync(500)
-    const second = applications.setValue([app('x'), app('y')])
-    await settle(Promise.all([first, second]))
+    await applications.setValue([app('x'), app('y')])
+    await pass(store)
 
     expect(putDoc).toHaveBeenCalledTimes(1)
     expect(ids('applications')).toEqual(['x', 'y'])
   })
 
-  it('keeps both devices\' new applications written from the same version, with no notice', async () => {
+  it("keeps both devices' new applications written from the same version, with no notice", async () => {
     const a = await device('a.')
     const b = await device('b.')
 
-    await settle(Promise.all([a.applications.setValue([app('from-a')]), b.applications.setValue([app('from-b')])]))
+    await Promise.all([a.applications.setValue([app('from-a')]), b.applications.setValue([app('from-b')])])
+    await pass(a.store, b.store)
     await a.store.refreshDocs()
 
     expect(ids('applications')?.sort()).toEqual(['from-a', 'from-b'])
@@ -146,34 +175,37 @@ describe('setValue', () => {
   it('keeps the later edit of the same application and tells the device whose edit lost', async () => {
     const a = await device('a.')
     const b = await device('b.')
-    await settle(a.applications.setValue([app('x')]))
+    await a.applications.setValue([app('x')])
+    await pass(a.store)
     await b.store.refreshDocs()
 
     vi.setSystemTime(new Date('2026-12-14T10:00:00.000Z'))
-    const fromA = a.applications.setValue([app('x', 'catatan A')])
+    await a.applications.setValue([app('x', 'catatan A')])
     vi.setSystemTime(new Date('2026-12-14T10:05:00.000Z'))
-    const fromB = b.applications.setValue([app('x', 'catatan B')])
+    await b.applications.setValue([app('x', 'catatan B')])
     await b.store.refreshDocs()
-    await settle(Promise.all([fromA, fromB]))
+    await pass(a.store, b.store)
 
     expect((serverList('applications')?.items[0] as Application).notes).toBe('catatan B')
     expect((await a.applications.getValue())[0]?.notes).toBe('catatan B')
-    expect(a.notices).toEqual([['Lamaran']])
+    expect(a.notices).toEqual([conflict('Lamaran')])
+    expect(docNoticeText(conflict('Lamaran'))).toBe('Ada perubahan dari perangkat lain. Versi terbaru dipakai untuk: Lamaran.')
     expect(b.notices).toEqual([])
   })
 
   it('gives no notice when the losing edit is the same as the winning one', async () => {
     const a = await device('a.')
     const b = await device('b.')
-    await settle(a.applications.setValue([app('x')]))
+    await a.applications.setValue([app('x')])
+    await pass(a.store)
     await b.store.refreshDocs()
 
     vi.setSystemTime(new Date('2026-12-14T10:00:00.000Z'))
-    const fromA = a.applications.setValue([app('x', 'sama')])
+    await a.applications.setValue([app('x', 'sama')])
     vi.setSystemTime(new Date('2026-12-14T10:05:00.000Z'))
-    const fromB = b.applications.setValue([app('x', 'sama')])
+    await b.applications.setValue([app('x', 'sama')])
     await b.store.refreshDocs()
-    await settle(Promise.all([fromA, fromB]))
+    await pass(a.store, b.store)
 
     expect(a.notices).toEqual([])
   })
@@ -183,7 +215,8 @@ describe('setValue', () => {
     vi.mocked(currentSession).mockResolvedValue(null)
     vi.mocked(storedUserId).mockResolvedValue(null)
 
-    await settle(applications.setValue([app('x')]))
+    await applications.setValue([app('x')])
+    await pass(store)
     expect(await applications.getValue()).toEqual([app('x')])
     expect(putDoc).not.toHaveBeenCalled()
 
@@ -198,7 +231,8 @@ describe('setValue', () => {
     const { store, applications } = await device('a.')
     vi.mocked(putDoc).mockResolvedValueOnce({ ok: false, reason: 'conflict' })
 
-    await settle(applications.setValue([app('x')]))
+    await applications.setValue([app('x')])
+    await pass(store)
     expect(rows.size).toBe(0)
 
     await store.refreshDocs()
@@ -206,10 +240,11 @@ describe('setValue', () => {
   })
 
   it('stops after three retries when every write conflicts', async () => {
-    const { applications } = await device('a.')
+    const { store, applications } = await device('a.')
     vi.mocked(putDoc).mockImplementation(async () => ({ ok: false, reason: 'conflict', version: 7, data: null }))
 
-    await settle(applications.setValue([app('x')]))
+    await applications.setValue([app('x')])
+    await pass(store)
 
     expect(putDoc).toHaveBeenCalledTimes(4)
   })
@@ -218,12 +253,27 @@ describe('setValue', () => {
     const { store, applications } = await device('a.')
     await store.setDocMeta('applications', { userId: 'someone-else' })
 
-    await settle(applications.setValue([app('x')]))
+    await applications.setValue([app('x')])
+    await pass(store)
     await store.refreshDocs()
 
     expect(await applications.getValue()).toEqual([app('x')])
     expect(listDocs).not.toHaveBeenCalled()
     expect(putDoc).not.toHaveBeenCalled()
+  })
+
+  it('drops tombstones older than 90 days on the next write', async () => {
+    const { store, applications } = await device('a.')
+    await applications.setValue([app('x'), app('y')])
+    await applications.setValue([app('y')])
+    expect(Object.keys((await store.readDocMeta('applications')).tombstones)).toEqual(['x'])
+
+    vi.setSystemTime(new Date('2027-04-01T00:00:00.000Z'))
+    await applications.setValue([app('y', 'baru')])
+
+    const meta = await store.readDocMeta('applications')
+    expect(meta.tombstones).toEqual({})
+    expect(meta.dirty).not.toContain('x')
   })
 })
 
@@ -231,18 +281,21 @@ describe('removeValue', () => {
   it('empties the list on the server, and another device does not bring the old item back', async () => {
     const a = await device('a.')
     const b = await device('b.')
-    await settle(a.applications.setValue([app('x')]))
+    await a.applications.setValue([app('x')])
+    await pass(a.store)
     await b.store.refreshDocs()
     expect(await b.applications.getValue()).toEqual([app('x')])
 
     vi.setSystemTime(new Date('2026-12-14T10:00:00.000Z'))
-    await settle(a.applications.removeValue())
+    await a.applications.removeValue()
+    await pass(a.store)
     expect(serverList('applications')?.items).toEqual([])
     expect(Object.keys(serverList('applications')?.tombstones ?? {})).toEqual(['x'])
 
     await b.store.refreshDocs()
     expect(await b.applications.getValue()).toEqual([])
-    await settle(b.applications.setValue([app('y')]))
+    await b.applications.setValue([app('y')])
+    await pass(b.store)
     expect(ids('applications')).toEqual(['y'])
   })
 })
@@ -258,7 +311,8 @@ describe('profile and value documents', () => {
 
     const withName = setPersonalField(createEmptyProfile(), 'firstName', 'Imelda')
     const withEducation = { ...createEmptyProfile(), education: [...createEmptyProfile().education, { id: 'e1' } as never] }
-    await settle(Promise.all([profileA.setValue(withName), profileB.setValue(withEducation)]))
+    await Promise.all([profileA.setValue(withName), profileB.setValue(withEducation)])
+    await pass(storeA, storeB)
     await storeA.refreshDocs()
 
     const merged = await profileA.getValue()
@@ -274,7 +328,8 @@ describe('profile and value documents', () => {
     await storeA.setDocMeta('feedSettings', { userId: 'u1' })
     await storeB.setDocMeta('feedSettings', { userId: 'u1' })
 
-    await settle(valueA.setValue({ n: 1 }))
+    await valueA.setValue({ n: 1 })
+    await pass(storeA)
     await storeB.refreshDocs()
 
     expect(await valueB.getValue()).toEqual({ n: 1 })
@@ -282,28 +337,41 @@ describe('profile and value documents', () => {
 })
 
 describe('storage modules', () => {
-  it('reports storage-full when the server refuses a feed that is too large, and keeps it on this device', async () => {
+  it('keeps a feed the server refuses as too large on this device, says so once, and does not send it again unchanged', async () => {
     await setDocMeta('feed', { userId: 'u1' })
+    const notices: DocNotice[] = []
+    const stop = watchDocNotices((notice) => notices.push(notice))
     maxBytes = 50
     const jobs = [{ id: 'j1', title: 'A long enough title to pass the limit' }] as unknown as Job[]
 
-    const outcome = await settle(saveFeed(jobs))
+    await saveFeed(jobs)
+    await pass({ whenPushed })
+    stop()
 
-    expect(outcome).toEqual({ ok: false, reason: 'storage-full' })
+    expect(notices).toEqual([{ type: 'too-large', label: 'Lowongan' }])
+    expect(notices.map(docNoticeText)).toEqual(['Lowongan terlalu besar untuk disimpan di akunmu. Perubahan tetap tersimpan di perangkat ini.'])
     expect(rows.size).toBe(0)
     expect(await loadFeed()).toEqual(jobs)
+    expect(putDoc).toHaveBeenCalledTimes(1)
+
+    await refreshDocs()
+    expect(putDoc).toHaveBeenCalledTimes(1)
   })
 
-  it('makes no request at all when DOCS_SYNC is off', async () => {
+  it('makes no request and writes no metadata when DOCS_SYNC is off', async () => {
     flags.docsSync = false
     const fetchSpy = vi.fn()
     vi.stubGlobal('fetch', fetchSpy)
-    const { store, applications } = await device('a.')
+    const store = createDocStore({ keyPrefix: 'a.' })
+    const applications = store.defineListDoc<Application>('applications', 'local:applications')
 
-    await settle(applications.setValue([app('x')]))
+    await applications.setValue([app('x')])
+    await applications.setValue([])
+    await pass(store)
     await store.refreshDocs()
 
-    expect(await applications.getValue()).toEqual([app('x')])
+    expect(await applications.getValue()).toEqual([])
+    expect(Object.keys(await fakeBrowser.storage.local.get(null)).filter((key) => key.includes('docMeta'))).toEqual([])
     expect(fetchSpy).not.toHaveBeenCalled()
     expect(listDocs).not.toHaveBeenCalled()
     expect(putDoc).not.toHaveBeenCalled()

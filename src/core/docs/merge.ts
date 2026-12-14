@@ -13,6 +13,13 @@ const time = (stamp: string | undefined) => {
   return Number.isNaN(t) ? 0 : t
 }
 
+// A tombstone older than TOMBSTONE_DAYS before `now` has done its job and can go.
+const tombstoneFresh = (stamp: string, now: string) => time(stamp) >= Date.parse(now) - TOMBSTONE_DAYS * DAY_MS
+
+export function pruneTombstones(tombstones: Record<string, string>, now: string): Record<string, string> {
+  return Object.fromEntries(Object.entries(tombstones).filter(([, stamp]) => tombstoneFresh(stamp, now)))
+}
+
 // Local wins only when strictly newer: on a tie the remote copy is the one everyone else already has.
 const localWins = (local: string | undefined, remote: string | undefined) => time(local) > time(remote)
 
@@ -63,14 +70,13 @@ export function mergeList<T extends { id: string }>(
   const items: T[] = []
   const stamps: Record<string, string> = {}
   const tombstones: Record<string, string> = {}
-  const cutoff = Date.parse(now) - TOMBSTONE_DAYS * DAY_MS
   const take = (id: string) => {
     const winner = winners.get(id)
     if (winner === undefined) return
     if ('item' in winner.side) {
       items.push(winner.side.item)
       if (winner.stamp !== undefined) stamps[id] = winner.stamp
-    } else if (winner.stamp !== undefined && time(winner.stamp) >= cutoff) {
+    } else if (winner.stamp !== undefined && tombstoneFresh(winner.stamp, now)) {
       tombstones[id] = winner.stamp
     }
   }

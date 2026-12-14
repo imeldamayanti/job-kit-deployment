@@ -33,21 +33,30 @@ function failure(status: number): ApiFailure {
   return status >= 400 && status < 500 ? 'rejected' : 'server'
 }
 
+// A request with no answer by then counts as offline, so a slow server never holds a caller (or what is queued behind it) for long.
+const REQUEST_TIMEOUT_MS = 15_000
+
 export async function request(fetchFn: FetchFn, url: string, init: RequestInit): Promise<{ ok: true; status: number; body: unknown } | { ok: false; reason: ApiFailure }> {
-  let response: Response
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
   try {
-    response = await fetchFn(url, init)
-  } catch {
-    return { ok: false, reason: 'network' }
+    let response: Response
+    try {
+      response = await fetchFn(url, { ...init, signal: controller.signal })
+    } catch {
+      return { ok: false, reason: 'network' }
+    }
+    if (!response.ok) return { ok: false, reason: failure(response.status) }
+    let body: unknown = null
+    try {
+      body = await response.json()
+    } catch {
+      // Empty body (204), or the timeout aborted the read: the status already said it worked.
+    }
+    return { ok: true, status: response.status, body }
+  } finally {
+    clearTimeout(timer)
   }
-  if (!response.ok) return { ok: false, reason: failure(response.status) }
-  let body: unknown = null
-  try {
-    body = await response.json()
-  } catch {
-    // Empty body (204): fine.
-  }
-  return { ok: true, status: response.status, body }
 }
 
 type Failed = { ok: false; reason: ApiFailure }

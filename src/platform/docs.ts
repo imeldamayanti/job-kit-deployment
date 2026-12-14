@@ -1,7 +1,8 @@
 import { storage } from 'wxt/utils/storage'
 import { DOCS_SYNC } from '../core/build'
 import { listDocs, putDoc } from '../core/docs/api'
-import { mergeList, mergeProfile, mergeValue, stampList, stampProfile, stampValue } from '../core/docs/merge'
+import { mergeList, mergeProfile, mergeValue, pruneTombstones, stampList, stampProfile, stampValue } from '../core/docs/merge'
+import type { DocNotice } from '../core/docs/notice'
 import { DOC_LABELS, type DocKind, type ListDoc, type ProfileDoc, type ValueDoc } from '../core/docs/types'
 import type { SectionId } from '../core/profile/sections'
 import type { Profile } from '../core/profile/types'
@@ -19,6 +20,7 @@ export type DocItem<T> = {
 
 // Per kind, in `local:docMeta.<kind>` (one key each, so writes to different kinds from different pages cannot overwrite each other).
 // The cache key itself keeps the plain value under its old name; the stamps and tombstones that make it a document live here.
+// Builds without sync (DOCS_SYNC false) never write it.
 export type DocMeta = {
   // The account this cache belongs to. The kind talks to the server only while this equals the signed-in user (set by sign-in, Task 4).
   userId: string | null
@@ -28,6 +30,8 @@ export type DocMeta = {
   dirty: string[]
   stamps: Record<string, string>
   tombstones: Record<string, string>
+  // The server refused the current content as too large: it is not sent again until the content changes.
+  refused?: boolean
 }
 
 const emptyMeta = (): DocMeta => ({ userId: null, version: 0, dirty: [], stamps: {}, tombstones: {} })
@@ -36,15 +40,6 @@ const PUSH_DELAY_MS = 1500
 // Retries after a conflict, on top of the first write.
 const MAX_RETRIES = 3
 const VALUE_KEY = 'value'
-
-// The message matches isQuotaError (core/profile/storage-errors.ts), so the storage modules answer 'storage-full' for it,
-// as they do when chrome.storage is full.
-export class DocTooLargeError extends Error {
-  constructor(kind: DocKind) {
-    super(`Server quota exceeded: the ${kind} document is too large`)
-    this.name = 'DocTooLargeError'
-  }
-}
 
 type Parts<T> = { value: T; stamps: Record<string, string>; tombstones: Record<string, string> }
 
@@ -116,8 +111,6 @@ function changedKeys<T, D>(format: Format<T, D>, doc: D, value: T): Set<string> 
 
 // `key` is the cache key (the storage modules' old key, with the store's prefix).
 type Entry = { kind: DocKind; key: `local:${string}`; cache: DocItem<unknown>; format: Format<unknown, unknown> }
-type Waiter = { resolve: () => void; reject: (error: unknown) => void }
-type PushOutcome = 'done' | 'later' | 'too-large'
 
 // One set of documents over one storage namespace. The app uses the default store below; tests make two with different
 // key prefixes to play two devices sharing one account.
@@ -126,8 +119,7 @@ export function createDocStore({ keyPrefix = '' }: { keyPrefix?: string } = {}) 
   const locks = new Map<DocKind, Promise<unknown>>()
   const pushes = new Map<DocKind, Promise<unknown>>()
   const timers = new Map<DocKind, ReturnType<typeof setTimeout>>()
-  const waiters = new Map<DocKind, Waiter[]>()
-  const listeners = new Set<(labels: string[]) => void>()
+  const listeners = new Set<(notice: DocNotice) => void>()
 
   const prefixed = (key: string) => {
     const colon = key.indexOf(':')
@@ -153,9 +145,12 @@ export function createDocStore({ keyPrefix = '' }: { keyPrefix?: string } = {}) 
       { key: metaKey(entry.kind), value: meta },
     ])
 
-  function emit(labels: string[]) {
+  function emit(notice: DocNotice) {
+    for (const listener of listeners) listener(notice)
+  }
+  function emitLost(labels: string[]) {
     const unique = [...new Set(labels)]
-    if (unique.length > 0) for (const listener of listeners) listener(unique)
+    if (unique.length > 0) emit({ type: 'conflict', labels: unique })
   }
 
   // The kind talks to the server only for the account its cache belongs to.
@@ -179,22 +174,24 @@ export function createDocStore({ keyPrefix = '' }: { keyPrefix?: string } = {}) 
       const merged = format.parts(doc)
       // Whatever the merge kept that the server does not have yet still has to be sent.
       const dirty = [...changedKeys(format, remote, merged.value)]
-      const after: DocMeta = { ...meta, version, stamps: merged.stamps, tombstones: merged.tombstones, dirty }
-      if (same(merged.value, value)) await writeMeta(kind, after)
-      else await writeBoth(entry, merged.value, after)
+      const changed = !same(merged.value, value)
+      const after: DocMeta = { ...meta, version, stamps: merged.stamps, tombstones: merged.tombstones, dirty, refused: meta.refused === true && !changed }
+      if (changed) await writeBoth(entry, merged.value, after)
+      else await writeMeta(kind, after)
       const differs = changedKeys(format, local, merged.value)
       return lost.some((key) => differs.has(key)) ? [DOC_LABELS[kind]] : []
     })
   }
 
-  async function push(entry: Entry): Promise<PushOutcome> {
+  // Sends the kind if it is dirty. Failures leave it dirty for the next refresh; nothing here throws at a caller.
+  async function push(entry: Entry): Promise<void> {
     const { kind, cache, format } = entry
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
       const { value, meta } = await locked(kind, async () => ({ value: await cache.getValue(), meta: await readMeta(kind) }))
-      if (meta.dirty.length === 0) return 'done'
-      if (!(await bound(meta))) return 'later'
+      if (meta.dirty.length === 0 || meta.refused === true) return
+      if (!(await bound(meta))) return
       const session = await currentSession()
-      if (!session) return 'later'
+      if (!session) return
       const answer = await putDoc(SUPABASE_CONFIG, session, kind, format.toDoc(value, meta), meta.version)
       if (answer.ok) {
         await locked(kind, async () => {
@@ -203,52 +200,57 @@ export function createDocStore({ keyPrefix = '' }: { keyPrefix?: string } = {}) 
           const unchanged = same(now, value) && same(current.stamps, meta.stamps) && same(current.tombstones, meta.tombstones)
           await writeMeta(kind, { ...current, version: answer.version, dirty: unchanged ? [] : current.dirty })
         })
-        return 'done'
+        return
       }
-      if (answer.reason === 'too-large') return 'too-large'
+      if (answer.reason === 'too-large') {
+        // Kept here and not sent again until the content changes (write() clears the flag). Content edited while the
+        // request was out was not the one refused, so it stays eligible.
+        await locked(kind, async () => {
+          const [now, current] = await Promise.all([cache.getValue(), readMeta(kind)])
+          if (same(now, value)) await writeMeta(kind, { ...current, refused: true })
+        })
+        emit({ type: 'too-large', label: DOC_LABELS[kind] })
+        return
+      }
       // A conflict without the server copy (a bare HTTP 409) cannot be merged: it is sent again on the next refresh.
-      if (!('version' in answer) || typeof answer.version !== 'number') return 'later'
-      emit(await absorb(entry, answer.data, answer.version))
+      if (!('version' in answer) || typeof answer.version !== 'number') return
+      emitLost(await absorb(entry, answer.data, answer.version))
     }
-    return 'later'
   }
 
-  // Sends what is dirty now, and settles every setValue waiting on this kind.
-  async function flush(kind: DocKind): Promise<void> {
+  // Sends what is dirty now. Pushes of one kind run one after another; request() gives up after 15 s, so none waits for long.
+  function flush(kind: DocKind): Promise<void> {
     const timer = timers.get(kind)
     if (timer !== undefined) clearTimeout(timer)
     timers.delete(kind)
-    const waiting = waiters.get(kind) ?? []
-    waiters.delete(kind)
     const entry = entries.get(kind)
-    try {
-      const outcome: PushOutcome = entry ? await serial(pushes, kind, () => push(entry)) : 'done'
-      for (const waiter of waiting) {
-        if (outcome === 'too-large') waiter.reject(new DocTooLargeError(kind))
-        else waiter.resolve()
-      }
-    } catch (error) {
-      for (const waiter of waiting) waiter.reject(error)
-    }
+    if (!entry) return Promise.resolve()
+    // A storage error inside a push is not a caller's error: the kind stays dirty and the next refresh tries again.
+    return serial(pushes, kind, () => push(entry)).catch(() => undefined)
   }
 
-  function schedule(kind: DocKind): Promise<void> {
+  function schedule(kind: DocKind) {
     const timer = timers.get(kind)
     if (timer !== undefined) clearTimeout(timer)
     timers.set(kind, setTimeout(() => void flush(kind), PUSH_DELAY_MS))
-    return new Promise((resolve, reject) => waiters.set(kind, [...(waiters.get(kind) ?? []), { resolve, reject }]))
   }
 
-  // The cache first (watchers see it at once), then the server after the debounce. Resolves once the server took it,
-  // or at once when this kind is cache-only; rejects with DocTooLargeError when the server refuses the size.
+  // Writes the cache (and its metadata) and returns: watchers see the value at once, and the server gets it after the
+  // debounce, in the background. Only a local storage error (quota) reaches the caller.
   // `remove` deletes the cache key instead of storing the (fallback) value, as removeValue did before.
   async function write(entry: Entry, value: unknown, remove = false): Promise<void> {
     const { kind, cache, format } = entry
+    // Without sync there is nothing to stamp for: the cache alone, as before Task 3.
+    if (!DOCS_SYNC) return remove ? cache.removeValue() : cache.setValue(value)
     const meta = await locked(kind, async () => {
       const before = await readMeta(kind)
       const now = new Date().toISOString()
       const next = format.parts(format.stamp(format.toDoc(await cache.getValue(), before), value, now))
-      const after: DocMeta = { ...before, stamps: next.stamps, tombstones: next.tombstones, dirty: [...new Set([...before.dirty, ...keysStampedAt(next, now)])] }
+      const stamped = keysStampedAt(next, now)
+      const tombstones = pruneTombstones(next.tombstones, now)
+      // A pruned tombstone takes its dirty mark with it: there is nothing left to send for that id.
+      const dirty = [...new Set([...before.dirty, ...stamped])].filter((key) => key in next.stamps || key in tombstones)
+      const after: DocMeta = { ...before, stamps: next.stamps, tombstones, dirty, refused: before.refused === true && stamped.length === 0 }
       if (remove) {
         await cache.removeValue()
         await writeMeta(kind, after)
@@ -257,8 +259,7 @@ export function createDocStore({ keyPrefix = '' }: { keyPrefix?: string } = {}) 
       }
       return after
     })
-    if (meta.dirty.length === 0 || !(await bound(meta))) return
-    return schedule(kind)
+    if (meta.dirty.length > 0 && (await bound(meta))) schedule(kind)
   }
 
   function define<T, D>(kind: DocKind, localKey: string, format: Format<T, D>): DocItem<T> {
@@ -305,14 +306,19 @@ export function createDocStore({ keyPrefix = '' }: { keyPrefix?: string } = {}) 
         // An older row than the one already merged is a list read before our own last write landed.
         if (entry && row && row.version > (await readMeta(kind)).version) labels.push(...(await absorb(entry, row.data, row.version)))
       }
-      emit(labels)
+      emitLost(labels)
       await Promise.all(kinds.map(flush))
     },
 
-    // Labels (DOC_LABELS) of the kinds whose edit made here lost to a newer one from another device.
-    watchDocNotices(cb: (labels: string[]) => void): () => void {
+    // Edits here that lost to a newer one from another device, and kinds the server refused as too large.
+    watchDocNotices(cb: (notice: DocNotice) => void): () => void {
       listeners.add(cb)
       return () => listeners.delete(cb)
+    },
+
+    // Settles once every push started so far has ended (for tests, and for a last send before signing out).
+    async whenPushed(): Promise<void> {
+      await Promise.all([...pushes.values()])
     },
 
     readDocMeta: readMeta,
@@ -330,6 +336,7 @@ export const defineProfileDoc = docs.defineProfileDoc
 export const defineValueDoc = docs.defineValueDoc
 export const refreshDocs = docs.refreshDocs
 export const watchDocNotices = docs.watchDocNotices
+export const whenPushed = docs.whenPushed
 export const readDocMeta = docs.readDocMeta
 export const setDocMeta = docs.setDocMeta
 

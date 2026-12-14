@@ -14,19 +14,8 @@ const keyItem = storage.defineItem<string>('local:aiKey', { fallback: '' })
 const stateItem = storage.defineItem<FeedState>('local:feedState', { fallback: initialFeedState() })
 const runsItem = storage.defineItem<SourceRun[]>('local:feedRuns', { fallback: [] })
 
-async function guarded(write: () => Promise<unknown>): Promise<SaveOutcome> {
-  try {
-    await write()
-    return { ok: true }
-  } catch (error) {
-    if (isQuotaError(error)) return { ok: false, reason: 'storage-full' }
-    throw error
-  }
-}
-
 export const loadFeed = () => feedItem.getValue()
-// A feed the server refuses as too large stays on this device and is reported as 'storage-full'.
-export const saveFeed = (jobs: Job[]): Promise<SaveOutcome> => guarded(() => feedItem.setValue(jobs))
+export const saveFeed = (jobs: Job[]) => feedItem.setValue(jobs)
 export const watchFeed = (onChange: (jobs: Job[]) => void) => feedItem.watch((value) => onChange(value ?? []))
 
 export const loadRuns = () => runsItem.getValue()
@@ -42,7 +31,15 @@ export async function loadSettings(): Promise<FeedSettings> {
   return normalizeSettings(await settingsItem.getValue())
 }
 
-export const saveSettings = (settings: FeedSettings): Promise<SaveOutcome> => guarded(() => settingsItem.setValue(settings))
+export async function saveSettings(settings: FeedSettings): Promise<SaveOutcome> {
+  try {
+    await settingsItem.setValue(settings)
+    return { ok: true }
+  } catch (error) {
+    if (isQuotaError(error)) return { ok: false, reason: 'storage-full' }
+    throw error
+  }
+}
 
 export const loadAiKey = () => keyItem.getValue()
 // A new key may fix what the provider complained about, so the stored problem is cleared and the next try decides.

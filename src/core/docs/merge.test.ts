@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyProfile } from '../profile/profile'
 import type { Profile } from '../profile/types'
-import { mergeList, mergeProfile, mergeValue, stampList, stampProfile, stampValue } from './merge'
+import { mergeList, mergeProfile, mergeValue, pruneTombstones, stampList, stampProfile, stampValue } from './merge'
 import type { ListDoc, ProfileDoc } from './types'
 
 type Item = { id: string; title: string }
@@ -150,5 +150,13 @@ describe('profile sections', () => {
     expect(merged.value.contact.email).toBe('remote@b.co')
     expect(merged.value.personal.firstName).toBe('Ani')
     expect(lost).toEqual(['contact'])
+  })
+})
+
+describe('pruneTombstones', () => {
+  it('drops tombstones older than 90 days and keeps the rest', () => {
+    const now = '2026-12-14T00:00:00.000Z'
+    const tombstones = { old: '2026-09-01T00:00:00.000Z', recent: '2026-11-01T00:00:00.000Z' }
+    expect(pruneTombstones(tombstones, now)).toEqual({ recent: '2026-11-01T00:00:00.000Z' })
   })
 })

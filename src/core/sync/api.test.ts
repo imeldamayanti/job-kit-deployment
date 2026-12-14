@@ -37,6 +37,25 @@ describe('auth', () => {
     expect(await sendOtp(CFG, 'a@b.co', reply({}, 429) as unknown as typeof fetch)).toEqual({ ok: false, reason: 'rate-limit' })
   })
 
+  it('gives up after 15 seconds without an answer and says offline', async () => {
+    vi.useFakeTimers()
+    try {
+      // A server that never answers; only the abort signal ends the request.
+      const hung = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(new Error('aborted')))))
+      let settled = false
+      const pending = sendOtp(CFG, 'a@b.co', hung as unknown as typeof fetch).then((result) => {
+        settled = true
+        return result
+      })
+      await vi.advanceTimersByTimeAsync(14_999)
+      expect(settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(await pending).toEqual({ ok: false, reason: 'network' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('refreshes a session with the refresh token', async () => {
     const f = reply({ access_token: 'at2', refresh_token: 'rt2', expires_in: 3600, user: { id: 'u1', email: 'a@b.co' } })
     const result = await refreshSession(CFG, 'rt', f as unknown as typeof fetch, () => 0)
