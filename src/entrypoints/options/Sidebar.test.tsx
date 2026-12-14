@@ -45,3 +45,12 @@ describe('Sidebar', () => {
     expect(nav.querySelectorAll('[aria-label$="baru"], [aria-label$="tindak lanjut"]')).toHaveLength(0)
   })
 })
+
+describe('Sidebar in the extension', () => {
+  it('says the data is in the account and copied to this browser, and has no install prompt', async () => {
+    const nav = await render()
+
+    expect(nav.textContent).toContain('Datamu tersimpan di akunmu dan disalin ke browser ini supaya autofill tetap jalan saat offline.')
+    expect(nav.querySelector('a[href="/pasang"]')).toBeNull()
+  })
+})

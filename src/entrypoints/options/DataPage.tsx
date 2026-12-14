@@ -15,9 +15,11 @@ import { clearFeedData, loadFeed } from '../../platform/feed-storage'
 import type { Profile } from '../../core/profile/types'
 import { downloadText } from '../../platform/download'
 import { useImportFile } from '../../ui/hooks/useImportFile'
+import { capabilities } from '../../platform/capabilities'
 import { useStorageUsage } from '../../ui/hooks/useStorageUsage'
 import { Button } from '../../ui/primitives/Button'
 import { CvPreview, ImportParsing } from './CvStates'
+import { dataNote } from './dataNote'
 import { ConfirmDelete, Done, ImportError, ImportPreview } from './DataStates'
 
 function startState() {
@@ -66,6 +68,15 @@ function ActionCard({
 function StorageCard() {
   const usage = useStorageUsage()
   const { text, ratio } = usage ? describeUsage(usage.used, usage.quota) : { text: '', ratio: 0 }
+  const note = dataNote('Data disimpan tanpa enkripsi di chrome.storage.local. Siapa pun dengan akses ke profil Chrome ini bisa membacanya.')
+  // On the website the data lives in the account and the browser's quota is not the person's concern: the note, no meter.
+  if (!capabilities.extension) {
+    return (
+      <section className="rounded-xl border border-border bg-surface p-5 shadow-md">
+        <p className="text-[13px] text-text-secondary">{note}</p>
+      </section>
+    )
+  }
   return (
     <section className="rounded-xl border border-border bg-surface p-5 shadow-md">
       <div className="flex items-baseline justify-between gap-4">
@@ -75,9 +86,7 @@ function StorageCard() {
       <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-neutral-200" aria-hidden="true">
         <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(ratio * 100, usage ? 2 : 0)}%` }} />
       </div>
-      <p className="mt-3 text-[13px] text-text-secondary">
-        Data disimpan tanpa enkripsi di chrome.storage.local. Siapa pun dengan akses ke profil Chrome ini bisa membacanya.
-      </p>
+      <p className="mt-3 text-[13px] text-text-secondary">{note}</p>
     </section>
   )
 }

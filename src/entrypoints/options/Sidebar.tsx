@@ -2,6 +2,8 @@ import { Coins, Lock, LogIn } from 'lucide-react'
 import { expiryWarning, type AccountStatus } from '../../core/account/access'
 import { Button } from '../../ui/primitives/Button'
 import { Logo } from '../../ui/primitives/Logo'
+import { dataNote } from './dataNote'
+import { InstallPrompt } from './InstallPrompt'
 import { NAV_ITEMS, type PageId } from './pages'
 import type { AiAvailability } from './useAccess'
 
@@ -146,8 +148,9 @@ export function Sidebar({
         ))}
       </nav>
       {account}
+      <InstallPrompt variant="sidebar" />
       <p className={'mt-3 hidden rounded-lg bg-surface-sunken p-3 text-[12px] text-text-secondary md:block ' + (account ? '' : 'md:mt-auto')}>
-        Data disimpan tanpa enkripsi di storage browser ini. Sinkron ke server opsional dan ada di Akun.
+        {dataNote('Data disimpan tanpa enkripsi di storage browser ini. Sinkron ke server opsional dan ada di Akun.')}
       </p>
     </aside>
   )

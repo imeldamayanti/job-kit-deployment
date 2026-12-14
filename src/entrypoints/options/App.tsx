@@ -7,6 +7,7 @@ import { addManualApplication, changeApplicationStatus, patchApplication, remove
 import { loadAccountStatus, loadLedger } from '../../platform/account'
 import { refreshDocsOnVisible } from '../../platform/docs'
 import { checkFirstSync, type FirstSyncConflict } from '../../platform/docs-session'
+import { capabilities } from '../../platform/capabilities'
 import { openApplication } from '../../platform/open-job'
 import { describeScore, scoreTopWithAi } from '../../platform/remote'
 import { useApplications } from '../../ui/hooks/useApplications'
@@ -81,12 +82,15 @@ export function App() {
   const live = useFeed()
   const { applications, ready: applicationsReady } = useApplications()
   const liveToday = useToday()
-  const [route, setRoute] = useState<Route>(() => routeFromHash(location.hash))
+  // Atur Lowongan (sources, schedule, own AI key) belongs to the extension that fetches the feed: on the website its links lead to Lowongan.
+  const reachable = (next: Route): Route => (capabilities.extension || !next.settings ? next : jobsRoute())
+  const [route, setRoute] = useState<Route>(() => reachable(routeFromHash(location.hash)))
   const [applicationsView, setApplicationsView] = useState<ApplicationsViewId>(
     () => (import.meta.env.DEV ? previewApplicationsFromHash(location.hash)?.view : undefined) ?? 'board',
   )
 
-  const go = (next: Route) => {
+  const go = (target: Route) => {
+    const next = reachable(target)
     setRoute(next)
     if (next.page === 'jobs' && !next.settings && !locked) live.markSeen()
   }

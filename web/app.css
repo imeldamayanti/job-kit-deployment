@@ -1,0 +1,4 @@
+@import "../src/assets/tailwind.css";
+
+/* Tailwind looks for class names under the folder Vite serves (web/); the UI lives in src/. */
+@source "../src";

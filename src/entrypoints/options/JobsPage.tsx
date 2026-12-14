@@ -23,6 +23,7 @@ import {
 } from '../../core/feed/view'
 import type { Profile } from '../../core/profile/types'
 import { prepareApplication } from '../../platform/applications'
+import { capabilities } from '../../platform/capabilities'
 import { requestRefresh } from '../../platform/feed-control'
 import { openJob } from '../../platform/open-job'
 import { Button } from '../../ui/primitives/Button'
@@ -32,6 +33,7 @@ import { TextField } from '../../ui/primitives/TextField'
 import { Empty } from './EmptyState'
 import { ActionMenu, JobCard } from './JobCard'
 import { FolderTabs } from './FolderTabs'
+import { InstallPrompt } from './InstallPrompt'
 import { AI_GATE_TEXT, type AiAvailability } from './useAccess'
 
 // What the page needs to know about the account (useAccess). Absent in a build without accounts: no costs, nothing gated.
@@ -239,14 +241,19 @@ export function JobsPage({
           <Upload size={16} strokeWidth={2} aria-hidden="true" />
           Impor
         </Button>
-        <Button variant="secondary" disabled={signedOut || data.state.running || !data.anySourceOn} onClick={refresh}>
-          <RefreshCw size={16} strokeWidth={2} aria-hidden="true" className={data.state.running ? 'animate-spin' : ''} />
-          {data.state.running ? 'Sedang mengambil…' : 'Segarkan'}
-        </Button>
-        <Button variant="secondary" disabled={signedOut} onClick={onSettings}>
-          <SlidersHorizontal size={16} strokeWidth={2} aria-hidden="true" />
-          Atur
-        </Button>
+        {/* Fetching the feed and choosing its sources are the extension's: the website shows what the extension saved. */}
+        {capabilities.extension && (
+          <>
+            <Button variant="secondary" disabled={signedOut || data.state.running || !data.anySourceOn} onClick={refresh}>
+              <RefreshCw size={16} strokeWidth={2} aria-hidden="true" className={data.state.running ? 'animate-spin' : ''} />
+              {data.state.running ? 'Sedang mengambil…' : 'Segarkan'}
+            </Button>
+            <Button variant="secondary" disabled={signedOut} onClick={onSettings}>
+              <SlidersHorizontal size={16} strokeWidth={2} aria-hidden="true" />
+              Atur
+            </Button>
+          </>
+        )}
       </div>
       {answer && <p role="status" className="text-right text-[13px] text-amber-700">{answer}</p>}
       {scored && (
@@ -272,9 +279,11 @@ export function JobsPage({
           <p>
             <b>Skor kasar</b> — {aiErrorMessage(data.state.aiProblem)} Lowongan tetap tampil dengan skor dari aturan.
           </p>
-          <Button variant="secondary" onClick={onSettings}>Buka Atur Lowongan</Button>
+          {capabilities.extension && <Button variant="secondary" onClick={onSettings}>Buka Atur Lowongan</Button>}
         </div>
       )}
+
+      {!capabilities.extension && !preview && view !== 'loading' && data.feed.length === 0 && <InstallPrompt variant="note" />}
 
       {view === 'no-prefs' && (
         <Empty mascot="neutral" title="Preferensi kerja masih kosong" body="Isi role incaran dulu supaya job-kit tahu lowongan apa yang dicari.">
@@ -282,8 +291,12 @@ export function JobsPage({
         </Empty>
       )}
       {view === 'not-enabled' && (
-        <Empty mascot="neutral" title="Lowongan belum dinyalakan" body="Isi Preferensi kerja dan pilih sumber. Setelah itu job-kit mencarikan lowongan tiap hari.">
-          <Button onClick={onSettings}>Atur Lowongan</Button>
+        <Empty
+          mascot="neutral"
+          title="Lowongan belum dinyalakan"
+          body={capabilities.extension ? 'Isi Preferensi kerja dan pilih sumber. Setelah itu job-kit mencarikan lowongan tiap hari.' : 'Lowongan diambil oleh extension. Setelah itu, hasilnya muncul di sini.'}
+        >
+          {capabilities.extension && <Button onClick={onSettings}>Atur Lowongan</Button>}
         </Empty>
       )}
       {view === 'fetching' && (
@@ -291,15 +304,23 @@ export function JobsPage({
       )}
       {view === 'all-failed' && (
         <Empty mascot="error" title="Semua sumber gagal hari ini" body="Lowongan lama tetap tersimpan. Coba Segarkan nanti, atau cek sumber di Atur Lowongan.">
-          <Button variant="secondary" onClick={refresh}>Segarkan</Button>
-          <Button variant="secondary" onClick={onSettings}>Atur Lowongan</Button>
+          {capabilities.extension && (
+            <>
+              <Button variant="secondary" onClick={refresh}>Segarkan</Button>
+              <Button variant="secondary" onClick={onSettings}>Atur Lowongan</Button>
+            </>
+          )}
         </Empty>
       )}
       {view === 'empty-today' && (
         <Empty
           mascot="neutral"
           title={onRecommended ? 'Belum ada lowongan baru hari ini' : filter.status === 'hidden' ? 'Tidak ada lowongan yang disembunyikan' : 'Belum ada lowongan tersimpan'}
-          body={onRecommended ? 'Pengambilan berikutnya mengikuti jam di Atur Lowongan, atau tekan Segarkan.' : 'Tekan Simpan pada lowongan yang menarik, nanti muncul di sini.'}
+          body={
+            onRecommended
+              ? capabilities.extension ? 'Pengambilan berikutnya mengikuti jam di Atur Lowongan, atau tekan Segarkan.' : 'Lowongan baru muncul di sini setelah extension mengambilnya.'
+              : 'Tekan Simpan pada lowongan yang menarik, nanti muncul di sini.'
+          }
         />
       )}
 

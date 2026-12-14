@@ -11,6 +11,7 @@ import { TextField } from '../../ui/primitives/TextField'
 import { AppStatusBadge } from './AppStatusBadge'
 import { CvTab, type CvTabState } from './CvTab'
 import { LetterTab, type LetterTabState } from './LetterTab'
+import { capabilities } from '../../platform/capabilities'
 import { FolderTabs } from './FolderTabs'
 import { SaveIndicator } from './SaveIndicator'
 
@@ -46,7 +47,7 @@ function StepRow({ step, blocked, onOpenTab, onOpenForm }: { step: SummaryStep; 
         <span className="text-[13px] text-text-secondary">{step.id === 'fill' && blocked ? 'Isi link lowongan dulu supaya bisa dibuka.' : step.note}</span>
       </span>
       {step.id === 'fill' ? (
-        <Button onClick={onOpenForm} disabled={blocked}>Buka &amp; isi</Button>
+        <Button onClick={onOpenForm} disabled={blocked}>{capabilities.extension ? 'Buka & isi' : 'Buka'}</Button>
       ) : (
         <Button variant="secondary" onClick={() => onOpenTab(step.id === 'cv' ? 'cv' : 'letter')}>{step.id === 'cv' ? 'Buka CV' : 'Buka surat'}</Button>
       )}
