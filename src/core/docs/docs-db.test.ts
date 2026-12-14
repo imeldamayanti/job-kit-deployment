@@ -52,7 +52,9 @@ async function put(user: string, kind: string, data: unknown, expected: number):
       JSON.stringify(data),
       expected,
     ])
-    return rows[0].r
+    const row = rows[0]
+    if (!row) throw new Error('put_user_doc returned no row')
+    return row.r
   })
 }
 
