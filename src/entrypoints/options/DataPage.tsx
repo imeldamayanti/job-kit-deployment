@@ -19,6 +19,7 @@ import { capabilities } from '../../platform/capabilities'
 import { useStorageUsage } from '../../ui/hooks/useStorageUsage'
 import { Button } from '../../ui/primitives/Button'
 import { CvPreview, ImportParsing } from './CvStates'
+import { deleteCardBody, deleteDone } from './dataCopy'
 import { dataNote } from './dataNote'
 import { ConfirmDelete, Done, ImportError, ImportPreview } from './DataStates'
 
@@ -133,7 +134,7 @@ export function DataPage({
     if ((await commit(createEmptyProfile())).ok) {
       await clearFeedData()
       await clearApplicationData()
-      dispatch({ type: 'finish', title: 'Semua data dihapus', detail: 'Profil, lowongan, dan lamaran di browser ini sekarang kosong.' })
+      dispatch({ type: 'finish', title: 'Semua data dihapus', detail: deleteDone })
     }
   }
 
@@ -189,7 +190,7 @@ export function DataPage({
           icon={<Trash2 size={18} strokeWidth={2} />}
           tone="danger"
           title="Hapus semua"
-          body="Menghapus profil, lowongan, dan lamaran beserta CV dan suratnya dari storage browser ini. Tidak ada backup di server."
+          body={deleteCardBody}
         >
           <Button variant="danger" disabled={!profile} onClick={() => dispatch({ type: 'ask-delete' })}>
             Hapus semua

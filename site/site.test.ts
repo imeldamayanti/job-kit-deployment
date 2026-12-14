@@ -27,7 +27,8 @@ describe('static site', () => {
 
   it.each(pages)('%s links only to files and pages that exist', (page) => {
     const hrefs = [...read(page).matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1]!)
-    for (const href of hrefs.filter((h) => h.startsWith('/') && !h.startsWith('/_vercel'))) {
+    // /app/ is the web app, built into dist-web/app by `npm run build:web`; it is not a file of site/.
+    for (const href of hrefs.filter((h) => h.startsWith('/') && !h.startsWith('/_vercel') && h !== '/app/')) {
       const path = href === '/' ? 'index.html' : href.slice(1)
       expect(existsSync(join(dir, path)) || existsSync(join(dir, `${path}.html`)), `${page} -> ${href}`).toBe(true)
     }
@@ -70,8 +71,37 @@ describe('static site', () => {
   it('privacy page does not call the account optional or say all data lives only in the browser', () => {
     const html = read('privasi.html')
     expect(html).not.toContain('Akun dan sinkron (opsional')
-    expect(html).toContain('<h2>Sinkron antar perangkat (opsional, mati secara bawaan)</h2>')
     expect(html).not.toContain('Karena data hanya ada di browsermu')
+    expect(html).not.toContain('Sinkron antar perangkat (opsional')
+  })
+
+  it('privacy page says the data is on the server, readable by the account only, and not end-to-end encrypted', () => {
+    const html = read('privasi.html')
+    expect(html).toContain('<h2>Penyimpanan data</h2>')
+    expect(html).toContain(
+      'Kalau kamu masuk, profil, lowongan, lamaran, CV, dan suratmu disimpan di Supabase (server di Singapura) supaya sama di web dan extension. Hanya akunmu yang bisa membacanya (Row Level Security), tetapi data ini tidak terenkripsi ujung ke ujung. Extension menyimpan salinannya di browser supaya autofill tetap jalan saat offline. Hapus akun menghapus semuanya dari server.',
+    )
+    // The earlier text: everything stays in the browser, or is encrypted with a separate sync password the server cannot read.
+    for (const stale of ['Yang tetap di browsermu', 'Yang tetap di browser ini', 'Disimpan lokal', 'kata sandi sinkron', 'dienkripsi di browsermu', 'tidak bisa membaca isinya', 'Data di browsermu yang terhapus']) {
+      expect(html, stale).not.toContain(stale)
+    }
+    expect(html).not.toMatch(/hanya (ada )?di browser/i)
+  })
+
+  it('privacy page says Hapus semua and Import replace act on the account', () => {
+    expect(read('privasi.html')).toContain('di akunmu, jadi hilang juga di semua perangkat')
+  })
+
+  it('landing page links to the web app, and no longer says the data only lives in this browser', () => {
+    const html = read('index.html')
+    expect(html).toContain('href="/app/"')
+    expect(html).not.toMatch(/hanya ada di browser/i)
+    expect(html).not.toContain('tetap di browsermu')
+    expect(html).not.toContain('Profilmu tersimpan di browser ini')
+  })
+
+  it('price page links to the web app', () => {
+    expect(read('harga.html')).toContain('href="/app/"')
   })
 
   it('price page states the package, the all-in price, non-cash-out credits, and the 1 year expiry', () => {
@@ -94,6 +124,27 @@ describe('static site', () => {
     expect(headers).toContain(`Content-Security-Policy: ${csp}`)
     expect(headers).toContain('X-Content-Type-Options: nosniff')
     expect(headers).toContain('X-Frame-Options: DENY')
+  })
+
+  it('_headers gives /app/* its own CSP that also allows the Midtrans QR images, and detaches the one from /*', () => {
+    const headers = read('_headers')
+    const blocks = Object.fromEntries(
+      headers
+        .split(/\n(?=\S)/)
+        .map((block) => block.split('\n').filter((line) => line.trim() !== ''))
+        .map(([pattern, ...lines]) => [pattern!.trim(), lines.map((line) => line.trim())]),
+    )
+    const all = blocks['/*']!
+    const app = blocks['/app/*']!
+    expect(app).toBeDefined()
+    const csp = (lines: string[]) => lines.find((line) => line.startsWith('Content-Security-Policy: '))!.slice('Content-Security-Policy: '.length)
+    expect(csp(app)).toBe(csp(all).replace("img-src 'self' data:", "img-src 'self' data: https://api.midtrans.com https://api.sandbox.midtrans.com"))
+    expect(csp(all)).not.toContain('midtrans')
+    // Cloudflare applies every matching block and joins a repeated header with a comma, which browsers read as two policies
+    // (their intersection): without the detach the Midtrans hosts would still be blocked. The detach must come after /*.
+    expect(headers.indexOf('/app/*')).toBeGreaterThan(headers.indexOf('/*\n'))
+    expect(app.indexOf('! Content-Security-Policy')).toBeGreaterThanOrEqual(0)
+    expect(app.indexOf('! Content-Security-Policy')).toBeLessThan(app.findIndex((line) => line.startsWith('Content-Security-Policy: ')))
   })
 
   it('loads no third-party script besides Vercel analytics', () => {

@@ -3,3 +3,10 @@
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: DENY
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+
+# The web app also shows the QRIS code, an image served by Midtrans. Cloudflare Pages applies every matching block and joins a
+# repeated header with a comma, which browsers read as two policies (both must allow the image), so the CSP of /* is detached here
+# (the detach has to come after the rule it removes) and /app/* gets only its own.
+/app/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://api.midtrans.com https://api.sandbox.midtrans.com; connect-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'self'; frame-ancestors 'none'

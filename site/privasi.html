@@ -25,25 +25,17 @@
 <p>Untuk memakai job-kit kamu harus masuk dengan akun. Tanpa masuk, job-kit hanya menampilkan pratinjau dengan data contoh. Akun dibuat dengan alamat email dan kode sekali pakai.</p>
 <ul>
 <li><b>Yang disimpan di akunmu:</b> alamat email, saldo kredit, dan riwayat pembelian serta pemakaian kredit.</li>
-<li><b>Yang tetap di browsermu:</b> profil, lamaran, dan CV yang kamu impor disimpan di browsermu (<code>chrome.storage.local</code>). Sinkron antar perangkat bersifat <b>opsional</b>; bagiannya ada di bawah.</li>
-<li>Server berada di luar negeri.</li>
-<li><b>Bila akun dihapus,</b> akunmu dan data sinkronnya dihapus, tetapi catatan pembelian dan pemakaian kredit tetap disimpan untuk pembukuan dan tidak lagi terkait dengan akunmu. Midtrans menyimpan alamat email pembayar pada tiap transaksinya. Sisa kredit ikut hilang.</li>
+<li><b>Yang disimpan di server:</b> profil, lowongan, lamaran, CV, dan suratmu, bila kamu masuk. Rinciannya ada di bagian Penyimpanan data di bawah.</li>
+<li><b>Bila akun dihapus,</b> akunmu dan semua datanya di server dihapus, tetapi catatan pembelian dan pemakaian kredit tetap disimpan untuk pembukuan dan tidak lagi terkait dengan akunmu. Midtrans menyimpan alamat email pembayar pada tiap transaksinya. Sisa kredit ikut hilang.</li>
 </ul>
-<h2>Yang tetap di browser ini</h2>
+<h2>Penyimpanan data</h2>
+<p>Kalau kamu masuk, profil, lowongan, lamaran, CV, dan suratmu disimpan di Supabase (server di Singapura) supaya sama di web dan extension. Hanya akunmu yang bisa membacanya (Row Level Security), tetapi data ini tidak terenkripsi ujung ke ujung. Extension menyimpan salinannya di browser supaya autofill tetap jalan saat offline. Hapus akun menghapus semuanya dari server.</p>
 <ul>
-<li><b>Profil dan Autofill.</b> Diisi dari profil di browser ini tanpa permintaan jaringan. job-kit hanya membaca halaman yang kamu izinkan, dan hanya saat kamu membuka panelnya.</li>
-<li><b>Import CV PDF.</b> PDF dibaca di browser ini dan tidak diunggah.</li>
-<li><b>Lamaran, catatan, dan CV yang diunduh.</b> Disimpan lokal. PDF dan Word dibuat di browser ini.</li>
-</ul>
-<h2>Sinkron antar perangkat (opsional, mati secara bawaan)</h2>
-<p>Akun tetap wajib; yang opsional hanya sinkron ini, dengan kata sandi sinkron yang terpisah dari login. Bila kamu menyalakannya, profil, lamaran, CV, dan surat <b>dienkripsi di browsermu</b> dengan kata sandi sinkron yang kamu pilih, lalu disimpan di database Supabase milik pembuat sebagai ciphertext. Pembuat dan Supabase tidak bisa membaca isinya.</p>
-<ul>
-<li><b>Yang diketahui server:</b> alamat emailmu, kapan dan seberapa besar data ditulis, dan jenis datanya (profile, lamaran, CV, surat). Isinya tidak.</li>
-<li><b>Yang tidak disinkronkan:</b> kunci API, daftar lowongan, dan pemakaian AI.</li>
-<li><b>Kata sandi sinkron tidak bisa dipulihkan.</b> Pembuat tidak menyimpannya dan tidak bisa mengatur ulang. Bila lupa, data online hilang; data di browser tetap ada.</li>
-<li><b>Login:</b> kode sekali pakai yang dikirim ke emailmu lewat Supabase Auth. Sesi login disimpan di browser ini; kata sandi sinkron tidak, jadi menutup browser mengunci sinkron lagi.</li>
-<li><b>Menghapus:</b> di halaman Akun ada Export dan Hapus akun, yang menghapus akunmu dan data sinkronnya. Catatan pembelian dan pemakaian kredit tetap ada (lihat bagian Akun wajib). Data di browser tidak ikut terhapus.</li>
-<li>Lokasi server dan masa simpan: <em>belum ditetapkan, diisi sebelum sinkron dibuka untuk umum</em>. Syarat layanan: <em>belum ada</em>.</li>
+<li><b>Autofill dan import CV PDF.</b> Autofill diisi dari salinan profil di extension tanpa permintaan jaringan. job-kit hanya membaca halaman yang kamu izinkan, dan hanya saat kamu membuka panelnya. PDF dibaca di browser ini dan tidak diunggah; PDF dan Word untuk CV dibuat di browser ini.</li>
+<li><b>Yang diketahui server:</b> alamat emailmu, isi data di atas, serta kapan dan seberapa besar data ditulis.</li>
+<li><b>Login:</b> kode sekali pakai yang dikirim ke emailmu lewat Supabase Auth. Sesi login disimpan di browser ini.</li>
+<li><b>Menghapus:</b> di halaman Akun ada Export dan Hapus akun, yang menghapus akunmu dan semua datanya di server. Catatan pembelian dan pemakaian kredit tetap ada (lihat bagian Akun wajib).</li>
+<li>Masa simpan dan syarat layanan: <em>belum ditetapkan, diisi sebelum dibuka untuk umum</em>.</li>
 </ul>
 <h2>Fitur Lowongan (opsional, mati secara bawaan)</h2>
 <p>Bila kamu menyalakannya, browsermu mengambil lowongan langsung dari sumber yang kamu pilih. Izin untuk tiap sumber diminta saat kamu menyalakannya. Yang ikut terkirim ke sumber itu adalah <b>role incaran dan lokasi</b> yang kamu isi di Preferensi kerja (sebagai kata kunci pencarian), serta alamat IP-mu seperti pada penjelajahan web biasa. Nama, email, telepon, alamat, dan isi CV tidak dikirim.</p>
@@ -76,7 +68,7 @@
 <h2>Formulir masukan</h2>
 <p>Yang kamu tulis di formulir (jenis, pesan, dan email bila kamu mengisinya) dikirim dan disimpan di database <b>Supabase</b> milik pembuat, bersama waktu pengiriman. Hanya pembuat yang bisa membacanya, dan dipakai hanya untuk memperbaiki job-kit dan membalas bila kamu menulis email. Jangan menulis data pribadi yang tidak perlu, dan jangan menempelkan isi CV. Minta penghapusan pesanmu lewat formulir yang sama (sebutkan sebagian isinya). Lokasi server Supabase dan masa simpan: <em>belum ditetapkan, diisi sebelum dipublikasikan luas</em>.</p>
 <h2>Menghapus datamu</h2>
-<p>Di halaman Data ada <b>Export</b> (menyimpan semua data ke satu berkas JSON) dan <b>Hapus semua</b> (menghapus profil, lowongan, dan lamaran setelah kamu mengetik <code>HAPUS</code>). Mencopot ekstensi dari Chrome juga menghapus data lokalnya. Data di browsermu yang terhapus tidak bisa dipulihkan kecuali dari berkas Export. Akun dan data sinkron di server dihapus lewat Hapus akun di halaman Akun (lihat bagian Akun wajib).</p>
+<p>Di halaman Data ada <b>Export</b> (menyimpan semua data ke satu berkas JSON) dan <b>Hapus semua</b> (menghapus profil, lowongan, lamaran, CV, dan surat di akunmu, jadi hilang juga di semua perangkat, setelah kamu mengetik <code>HAPUS</code>). <b>Import</b> dengan mode Ganti seluruhnya juga mengganti data di akunmu di semua perangkat. Mencopot ekstensi dari Chrome menghapus salinannya di browser itu saja; data di akunmu tetap ada. Data yang terhapus tidak bisa dipulihkan kecuali dari berkas Export. Akun dan semua datanya di server dihapus lewat Hapus akun di halaman Akun (lihat bagian Akun wajib).</p>
 <h2>Perubahan dan kontak</h2>
 <p>Bila kebijakan berubah, halaman ini diperbarui. Pertanyaan: lewat <a href="/masukan">formulir masukan</a>.</p>
 </main>

@@ -5,6 +5,7 @@ import { formatBytes } from '../../core/data/storage-usage'
 import { Mascot } from '../../ui/mascot/Mascot'
 import { Button } from '../../ui/primitives/Button'
 import { TextField } from '../../ui/primitives/TextField'
+import { deleteWarning, replaceNote } from './dataCopy'
 
 type Dispatch = (event: DataEvent) => void
 type Of<K extends DataState['kind']> = Extract<DataState, { kind: K }>
@@ -101,9 +102,7 @@ export function ImportPreview({
       <p className="text-[12px] text-text-secondary">
         {state.mode === 'merge'
           ? 'Gabung menambah data dari berkas tanpa menimpa yang sudah ada.'
-          : state.applications === null
-            ? 'Ganti menimpa seluruh profil dengan isi berkas. Berkas ini dibuat sebelum ada fitur Lamaran, jadi lamaranmu tidak berubah.'
-            : 'Ganti menimpa seluruh profil dan semua lamaran dengan isi berkas.'}
+          : replaceNote(state.applications === null)}
       </p>
       <div className="flex items-center justify-end gap-3">
         <Button variant="secondary" onClick={() => dispatch({ type: 'cancel' })}>
@@ -158,9 +157,7 @@ export function ConfirmDelete({
     <Panel>
       <div>
         <h2 className="text-[14px] font-bold text-text-primary">Hapus semua data job-kit?</h2>
-        <p className="mt-1 text-[13px] text-text-secondary">
-          Profil, lowongan tersimpan, dan lamaran kamu beserta CV dan suratnya akan hilang dari storage browser ini. Tidak ada backup di server, hanya berkas Export kalau kamu punya.
-        </p>
+        <p className="mt-1 text-[13px] text-text-secondary">{deleteWarning}</p>
       </div>
       <TextField
         label={`Ketik ${DELETE_WORD} untuk melanjutkan`}

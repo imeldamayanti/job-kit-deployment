@@ -1,16 +1,16 @@
 # Website job-kit (statis)
 
-Folder ini adalah seluruh website: HTML, CSS, dan sedikit JS. Tanpa build, tanpa dependensi.
+Folder ini adalah sumber website: HTML, CSS, dan sedikit JS, tanpa dependensi. Web app-nya ada di `web/` dan `src/`; keduanya digabung ke `dist-web/` oleh `npm run build:web`.
 
 ## Deploy ke Cloudflare Pages (dikerjakan pemilik akun; tertunda PIC)
 
 Vercel Hobby tidak boleh dipakai komersial, jadi website pindah ke Cloudflare Pages sejak kredit AI berbayar.
 
-1. Cloudflare dashboard > Workers & Pages > Create > Pages > hubungkan repo GitHub.
-2. Build command kosong; **Build output directory: `site`** hanya untuk uji awal. Sebelum dipublikasikan sungguhan, pakai build command yang menyalin hanya html, css, js runtime, `assets/`, dan `favicon.png` ke folder `dist`, lalu output directory `dist` (gerbang T63 di `docs/plan.md`).
-3. Header (CSP dan lainnya) dibaca dari `_headers`. URL bersih (`/pasang`, `/harga`) sudah bawaan Cloudflare Pages.
-4. Cek respons halaman: `curl -sI https://<alamat-pages>/ | grep -i content-security-policy` harus memuat CSP yang sama dengan `_headers`.
-5. Setelah header terbukti dipakai, hapus `vercel.json` (belum dihapus: menunggu langkah ini; tes `site.test.ts` yang membandingkan CSP-nya ikut disesuaikan). Cloudflare Pages tidak membaca `.vercelignore`: pastikan berkas tes, SQL, dan README ini tidak ikut terpublikasi (misalnya lewat build command yang menyalin hanya berkas website) **[verifikasi]**.
+1. Bangun dari akar repo: `npm run build:web`. Hasilnya `dist-web/`: halaman website di akarnya dan web app di `dist-web/app/` (dibuka lewat `/app/`). Skrip `scripts/assemble-site.mjs` hanya menyalin berkas yang dilayani website (halaman, CSS, JS runtime, `assets/`, `favicon.png`, `_headers`); tes, SQL, README ini, dan `vercel.json` tidak ikut.
+2. Cloudflare dashboard > Workers & Pages > project `job-kit` > unggah **`dist-web/`** sebagai deployment baru (Direct Upload). Jangan unggah `site/`: ia tidak berisi web app.
+3. Header (CSP dan lainnya) dibaca dari `_headers`. Blok `/app/*` membawa CSP sendiri (ditambah host gambar Midtrans untuk kode QR); Cloudflare Pages menerapkan semua blok yang cocok dan menggabungkan header yang sama dengan koma, jadi blok itu memakai `! Content-Security-Policy` untuk melepas CSP dari `/*` lebih dulu. URL bersih (`/pasang`, `/harga`) sudah bawaan Cloudflare Pages.
+4. Cek respons halaman: `curl -sI https://<alamat-pages>/ | grep -i content-security-policy` harus memuat CSP `/*`, dan `curl -sI https://<alamat-pages>/app/ | grep -i content-security-policy` harus memuat satu CSP dengan `api.midtrans.com`.
+5. Setelah header terbukti dipakai, hapus `vercel.json` (belum dihapus: menunggu langkah ini; tes `site.test.ts` yang membandingkan CSP-nya ikut disesuaikan). Cloudflare Pages tidak membaca `.vercelignore`; `npm run build:web` sudah menyalin hanya berkas website ke `dist-web/`, jadi tes, SQL, dan README ini tidak ikut terpublikasi.
 6. Skrip Vercel Web Analytics di tiap halaman tidak berfungsi di Cloudflare Pages; ganti atau hapus (keputusan PIC).
 
 ## Deploy ke Vercel (cara lama, sampai pindah ke Cloudflare Pages)
