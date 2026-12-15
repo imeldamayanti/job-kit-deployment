@@ -9,7 +9,7 @@ const read = (f: string) => readFileSync(join(dir, f), 'utf8')
 
 describe('static site', () => {
   it('has the pages the plan asks for', () => {
-    expect(pages.sort()).toEqual(['admin.html', 'harga.html', 'index.html', 'masukan.html', 'pasang.html', 'privasi.html'])
+    expect(pages.sort()).toEqual(['admin.html', 'harga.html', 'index.html', 'kontak.html', 'masukan.html', 'pasang.html', 'privasi.html', 'syarat.html'])
   })
 
   it('keeps the admin page out of search results and out of the public navigation', () => {
