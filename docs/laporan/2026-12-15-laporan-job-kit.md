@@ -58,7 +58,7 @@ Data tersimpan per akun, dan sama di web maupun extension.
 
 | Aturan | Nilai | Diatur di |
 |---|---|---|
-| Kredit gratis | 20 kredit, hanya untuk **20 pendaftar pertama** (total, bukan per hari). Satu email hanya sekali, walau akun dihapus lalu daftar ulang | `supabase/billing.sql` → `ensure_account`: `v_trial_credits`, `v_trial_quota` |
+| Kredit gratis | 20 kredit, hanya untuk **20 pendaftar pertama** dengan email Gmail, Yahoo, Outlook/Hotmail, atau iCloud (total, bukan per hari). Satu email hanya sekali, walau akun dihapus lalu daftar ulang | `supabase/billing.sql` → `ensure_account`: `v_trial_credits`, `v_trial_quota` |
 | Paket | `basic`: Rp20.000 = 50 kredit | Tabel `packages`; `src/core/account/access.ts` (`PACKAGE`) |
 | Biaya | 1 CV = 1 kredit, 1 surat = 1 kredit, nilai 10 lowongan = 1 kredit | `src/core/generate/protocol.ts` (`CREDIT_COST`) |
 | Masa berlaku | 1 tahun sejak pembelian atau trial terakhir | `apply_payment`, `ensure_account` |
@@ -131,7 +131,7 @@ Log lengkap error dan perbaikan selama deploy (30 baris) ada di [docs/deploy/202
 
 | Jenis | Hasil |
 |---|---|
-| Unit, komponen, dan DB (vitest, PGlite) | 173 file: **2391 lolos**, 0 gagal, 7 dilewati (setelah perbaikan 2.2 dan H1) |
+| Unit, komponen, dan DB (vitest, PGlite) | 173 file: **2393 lolos**, 0 gagal, 7 dilewati (setelah perbaikan 2.2, H1, dan M2) |
 | Typecheck (`npm run typecheck`) | Bersih |
 | Situs publik | 57/57 lolos |
 | Uji live di production | Semua berjalan: login kode email, simpan profil, generate skor + potong kredit, modal Beli kredit "segera hadir" |
@@ -238,9 +238,16 @@ Dari review kode, yang juga terbukti aman:
 - **Celahnya.** Normalisasi email hanya berlaku untuk Gmail. Email sekali pakai, domain catch-all, dan alias Yahoo/Outlook dihitung sebagai orang yang berbeda.
 - **Akibatnya.** Kampanye Threads bisa diborong satu orang: 400 kredit.
 - **Perbaikan.**
-  - Nyalakan CAPTCHA (Cloudflare Turnstile) di Supabase Auth.
-  - Blokir domain email sekali pakai.
+  - Batasi kredit gratis ke penyedia email besar.
   - Pantau `trial_grants` setelah posting.
+- **Status: sudah diperbaiki (15 Des 2026).**
+  - Kredit gratis kini hanya untuk Gmail, Yahoo, Outlook/Hotmail/Live/MSN, dan iCloud (`trial_email_key` di `billing.sql`).
+  - Alias dihitung satu orang: `+tag`, titik di Gmail, dan `-keyword` di Yahoo.
+  - Email sekali pakai dan domain sendiri tetap bisa daftar dan membeli, tapi mulai dengan 0 kredit.
+  - Teks di login, banner, sidebar, dan halaman Harga sudah diganti.
+  - SQL sudah diterapkan dan web sudah di-deploy.
+  - CAPTCHA tidak dipakai: login extension akan rusak, dan orang yang mengisi sendiri satu per satu tetap lolos.
+  - Sisa risiko: satu orang dengan banyak akun Gmail/Outlook asli. Pantau dengan query di 1.7.
 
 #### M3 — Sedang: penyimpanan bisa dipenuhi
 
@@ -261,7 +268,7 @@ Dari review kode, yang juga terbukti aman:
 
 1. **Sebelum posting Threads:**
    - H1 (selesai);
-   - CAPTCHA dari M2 (±20 menit; kunci Turnstile kamu buat sendiri di Cloudflare).
+   - M2 (selesai, lewat pembatasan email).
 2. **Minggu ini:** M1 dan M3.
 3. **Nanti:** L1 dan L3.
 
@@ -286,7 +293,7 @@ Dari review kode, yang juga terbukti aman:
 3. Buka email dengan subjek **"Kode masuk job-kit"**. Kalau tidak ada di Kotak Masuk, cek folder **Spam/Promosi** dan tunggu 1 menit.
 4. Masukkan kode 6 angka, lalu tekan **Masuk**.
 
-Kalau kamu termasuk **20 pendaftar pertama**, saldo **20 kredit gratis** langsung muncul.
+Kalau kamu termasuk **20 pendaftar pertama** dan memakai email **Gmail, Yahoo, Outlook/Hotmail, atau iCloud**, saldo **20 kredit gratis** langsung muncul.
 
 #### Langkah 2: Isi profil (10 menit, cukup sekali)
 
@@ -350,7 +357,7 @@ Semua tersimpan otomatis, tidak ada tombol simpan.
 | Masalah | Solusi |
 |---|---|
 | Kode tidak datang | Cek Spam/Promosi, tunggu 1–2 menit, lalu tekan **Kirim kode** lagi |
-| "Kredit gratis untuk 20 pendaftar pertama sudah habis" | Kuota gratis sudah penuh. Semua fitur non-AI tetap bisa dipakai |
+| "Kredit gratis hanya untuk 20 pendaftar pertama dengan email Gmail, Yahoo, Outlook, atau iCloud" | Kuota gratis sudah penuh, atau emailmu bukan dari penyedia itu. Semua fitur non-AI tetap bisa dipakai |
 | "Coba lagi dalam satu jam" | Batas pemakaian per jam tercapai. Coba lagi nanti |
 | Hasil AI ditolak karena "tidak ada di Profile-mu" | Lengkapi profil (pengalaman, skill), lalu coba lagi. Kredit dikembalikan kalau hasil ditolak |
 | Tampilan aneh setelah update | Refresh halaman (Ctrl+R / Cmd+R) |

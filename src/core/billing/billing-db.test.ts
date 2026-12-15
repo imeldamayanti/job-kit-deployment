@@ -42,7 +42,7 @@ afterEach(async () => {
 
 async function addUser(email?: string | null): Promise<string> {
   const id = randomUUID()
-  await db.query('insert into auth.users (id, email) values ($1, $2)', [id, email === undefined ? `${id}@test.local` : email])
+  await db.query('insert into auth.users (id, email) values ($1, $2)', [id, email === undefined ? `u${id.replaceAll('-', '')}@gmail.com` : email])
   return id
 }
 
@@ -138,11 +138,11 @@ describe('trial credits (ensure_account)', () => {
   }, 60_000)
 
   it('gives the trial once per email: deleting the account and signing up again gives nothing', async () => {
-    const first = await addUser('Tes@Example.com')
+    const first = await addUser('Tes@Outlook.com')
     expect((await ensureAccount(first)).credits).toBe(TRIAL)
     await db.query('delete from auth.users where id = $1', [first])
 
-    const again = await ensureAccount(await addUser('tes@example.com'))
+    const again = await ensureAccount(await addUser('tes@outlook.com'))
     expect(again.credits).toBe(0)
     expect(again.trial_granted_at).toBeNull()
   })
@@ -166,6 +166,26 @@ describe('trial credits (ensure_account)', () => {
     expect((await ensureAccount(await addUser())).credits).toBe(0)
   }, 60_000)
 
+  // Security audit M2: throwaway inboxes and own domains cannot be told apart per person, so only big providers get the trial.
+  it('gives the trial only to Gmail, Yahoo, Outlook/Hotmail/Live and iCloud addresses', async () => {
+    for (const email of ['budi@outlook.com', 'budi@hotmail.com', 'budi@live.com', 'budi@icloud.com', 'budi@yahoo.co.id', 'budi@ymail.com']) {
+      expect((await ensureAccount(await addUser(email))).credits, email).toBe(TRIAL)
+    }
+    for (const email of ['budi@example.com', 'budi@mailinator.com', 'budi@perusahaan.co.id', 'budi@gmail.com.evil.test']) {
+      const acct = await ensureAccount(await addUser(email))
+      expect(acct.credits, email).toBe(0)
+      expect(acct.trial_granted_at, email).toBeNull()
+    }
+    const { rows } = await db.query<{ n: number }>('select count(*)::int as n from public.trial_grants')
+    expect(one(rows).n).toBe(6)
+  })
+
+  it('treats a Yahoo -keyword address as the same email', async () => {
+    expect((await ensureAccount(await addUser('budi@yahoo.com'))).credits).toBe(TRIAL)
+    expect((await ensureAccount(await addUser('budi-kerja@yahoo.com'))).credits).toBe(0)
+    expect((await ensureAccount(await addUser('budi-lain@ymail.com'))).credits).toBe(TRIAL)
+  })
+
   it('gives no trial to a user without an email', async () => {
     const acct = await ensureAccount(await addUser(null))
     expect(acct.credits).toBe(0)
@@ -173,7 +193,7 @@ describe('trial credits (ensure_account)', () => {
   })
 
   it('stores only a hash of the email, never the address', async () => {
-    await ensureAccount(await addUser('rahasia@example.com'))
+    await ensureAccount(await addUser('rahasia@gmail.com'))
     const { rows } = await db.query<{ email_key: string }>('select email_key from public.trial_grants')
     expect(rows).toHaveLength(1)
     expect(one(rows).email_key).toMatch(/^[0-9a-f]{64}$/)

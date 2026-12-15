@@ -128,8 +128,10 @@ grant select on public.credit_ledger to authenticated;
 -- no longer grant tables to service_role by default, so this is spelled out. Writes still go only through the functions.
 grant select on public.accounts to service_role;
 
--- trial_email_key: the email as one person, hashed. Lower case, without a +tag, and for Gmail without dots
--- (Gmail delivers a.b+x@gmail.com to ab@gmail.com). Null when there is no usable email.
+-- trial_email_key: the email as one person, hashed. Lower case, without a +tag, for Gmail without dots (Gmail delivers
+-- a.b+x@gmail.com to ab@gmail.com), and for Yahoo without a -keyword (base-keyword@yahoo.com is a disposable address of base).
+-- Null when there is no usable email, or when the provider is not one of the big free ones below: throwaway inboxes and own
+-- domains give anyone endless addresses, so they get no trial (security audit M2, 2026-12-15). They can still sign up and buy.
 create or replace function public.trial_email_key(p_email text) returns text
 language plpgsql immutable security definer set search_path = '' as $$
 declare
@@ -142,9 +144,20 @@ begin
   end if;
   v_local := split_part(split_part(v_email, '@', 1), '+', 1);
   v_domain := split_part(v_email, '@', 2);
+  if v_domain not in (
+    'gmail.com', 'googlemail.com',
+    'yahoo.com', 'yahoo.co.id', 'ymail.com', 'rocketmail.com',
+    'outlook.com', 'outlook.co.id', 'hotmail.com', 'live.com', 'msn.com',
+    'icloud.com', 'me.com', 'mac.com'
+  ) then
+    return null;
+  end if;
   if v_domain in ('gmail.com', 'googlemail.com') then
     v_local := replace(v_local, '.', '');
     v_domain := 'gmail.com';
+  end if;
+  if v_domain in ('yahoo.com', 'yahoo.co.id', 'ymail.com', 'rocketmail.com') then
+    v_local := split_part(v_local, '-', 1);
   end if;
   if v_local = '' then
     return null;
@@ -162,7 +175,8 @@ select public.trial_email_key(u.email), min(a.trial_granted_at), false
 on conflict (email_key) do nothing;
 
 -- ensure_account: called by the signed-in user. Creates their account row and gives 20 trial credits valid for a year,
--- once per email (trial_grants, which outlives the account), to the first 20 emails only (in total, not per day).
+-- once per email (trial_grants, which outlives the account), to the first 20 emails only (in total, not per day), and only
+-- for the providers trial_email_key accepts.
 -- Raise v_trial_quota to open a new round.
 create or replace function public.ensure_account() returns public.accounts
 language plpgsql security definer set search_path = '' as $$

@@ -252,8 +252,8 @@ describe('signed in, the balance not known or not the trial', () => {
     expect(button('Nilai dengan AI · 1 kredit')?.disabled).toBe(true)
     expect(text()).toContain(AI_GATE)
     expect(text()).not.toContain('Percobaan gratismu sudah habis')
-    expect(text()).toContain('Kredit gratis untuk 20 pendaftar pertama sudah habis. Lowongan dan Lamaran tetap terbuka')
-    expect(sidebar().textContent).toContain('Kredit gratis sudah habis. Hanya AI yang berhenti; halaman dan datamu tetap terbuka.')
+    expect(text()).toContain('Kredit gratis hanya untuk 20 pendaftar pertama dengan email Gmail, Yahoo, Outlook, atau iCloud. Lowongan dan Lamaran tetap terbuka')
+    expect(sidebar().textContent).toContain('Belum ada kredit. Hanya AI yang berhenti; halaman dan datamu tetap terbuka.')
     expect(buttons('Beli kredit').length).toBeGreaterThan(0)
   })
 
