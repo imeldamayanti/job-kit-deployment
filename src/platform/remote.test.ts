@@ -105,9 +105,14 @@ describe('remoteDocument', () => {
     expect(noteCredits).toHaveBeenCalledWith(42)
   })
 
-  it('says to slow down for the rate limit', async () => {
-    generate.mockResolvedValue(refusal('rate-limit'))
-    await expect(remoteDocument(request)).rejects.toMatchObject({ code: 'rate-limit', message: 'Terlalu cepat, coba lagi sebentar. Kreditmu tidak terpakai.' })
+  it('says when to try again for the rate limit when the server gives no text', async () => {
+    generate.mockResolvedValue(refusal('rate-limit', null, ''))
+    await expect(remoteDocument(request)).rejects.toMatchObject({ code: 'rate-limit', message: 'Batas pemakaian AI per jam tercapai. Coba lagi dalam satu jam. Kreditmu tidak terpakai.' })
+  })
+
+  it.each(['budget', 'rate-limit'] as const)('shows the server text of a %s refusal (a trial quota, too many failed calls)', async (code) => {
+    generate.mockResolvedValue(refusal(code, null, 'Kuota AI untuk kredit percobaan bulan ini sudah habis.'))
+    await expect(remoteDocument(request)).rejects.toMatchObject({ code, message: 'Kuota AI untuk kredit percobaan bulan ini sudah habis.' })
   })
 
   it('asks to sign in again when the session is gone, and leaves the cached balance alone', async () => {
@@ -181,10 +186,10 @@ describe('buildCv in the server mode', () => {
 
   it.each([
     ['budget', 'Layanan AI penuh bulan ini'],
-    ['rate-limit', 'Terlalu cepat, coba lagi sebentar'],
+    ['rate-limit', 'Batas pemakaian AI per jam tercapai'],
     ['unauthenticated', 'Masuk lagi untuk memakai AI'],
   ] as const)('shows a %s refusal as refused and stores nothing', async (code, text) => {
-    generate.mockResolvedValue(refusal(code))
+    generate.mockResolvedValue(refusal(code, null, ''))
     const result = await buildCv('app-1', { now: NOW })
     expect(result).toMatchObject({ ok: false, reason: 'refused', refused: code })
     expect(result.ok === false && result.message).toContain(text)
@@ -355,7 +360,7 @@ describe('scoreTopWithAi', () => {
   it('reports the refusal and leaves the feed as it was', async () => {
     const before = [job('a', 50), job('b', 40)]
     await saveFeed(before)
-    generate.mockResolvedValue(refusal('budget'))
+    generate.mockResolvedValue(refusal('budget', null, ''))
     expect(await scoreTopWithAi(NOW)).toEqual({ scored: 0, refused: 'budget', message: 'Layanan AI penuh bulan ini. Kreditmu tidak terpakai.' })
     expect(await loadFeed()).toEqual(before)
   })

@@ -63,7 +63,7 @@ describe('createDb', () => {
     await expect(createDb('https://p.test', 'k', fetchImpl).settle('x', true, null, 'm', 0, 0, 0)).rejects.toThrow()
   })
 
-  it.each(['ok', 'budget', 'rate-limit'] as const)('guard returns %s', async (answer) => {
+  it.each(['ok', 'budget', 'budget-free', 'rate-limit', 'refund-limit'] as const)('guard returns %s', async (answer) => {
     const { seen, fetchImpl } = spy(() => json(answer))
     expect(await createDb('https://p.test', 'k', fetchImpl).guard(USER, 50, 30)).toBe(answer)
     expect(seen[0]?.url).toBe('https://p.test/rest/v1/rpc/ai_guard')

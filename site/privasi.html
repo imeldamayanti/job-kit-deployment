@@ -27,7 +27,7 @@
 <ul>
 <li><b>Yang disimpan di akunmu:</b> alamat email, saldo kredit, dan riwayat pembelian serta pemakaian kredit.</li>
 <li><b>Yang disimpan di server:</b> profil, preferensi kerja, lowongan, lamaran, CV, dan suratmu, bila kamu masuk. Rinciannya ada di bagian Penyimpanan data di bawah.</li>
-<li><b>Bila akun dihapus,</b> akunmu dan semua datanya di server dihapus, tetapi catatan pembelian dan pemakaian kredit tetap disimpan untuk pembukuan dan tidak lagi terkait dengan akunmu. Midtrans menyimpan alamat email pembayar pada tiap transaksinya. Sisa kredit ikut hilang.</li>
+<li><b>Bila akun dihapus,</b> akunmu dan semua datanya di server dihapus, tetapi catatan pembelian dan pemakaian kredit tetap disimpan untuk pembukuan dan tidak lagi terkait dengan akunmu. Midtrans menyimpan alamat email pembayar pada tiap transaksinya. Sisa kredit ikut hilang. Supaya kredit percobaan hanya diberikan sekali per email, job-kit menyimpan sidik (hash SHA-256) dari alamat emailmu, bukan alamatnya, dan sidik ini tetap ada setelah akun dihapus.</li>
 </ul>
 <h2>Penyimpanan data</h2>
 <p>Kalau kamu masuk, profil, preferensi kerja, lowongan, lamaran, CV, dan suratmu disimpan di Supabase (server di Singapura) supaya sama di web dan extension. Hanya akunmu yang bisa membacanya (Row Level Security), tetapi data ini tidak terenkripsi ujung ke ujung. Extension menyimpan salinannya di browser supaya autofill tetap jalan saat offline. Web app juga menyimpan salinan di browser selama kamu masuk. Hapus akun menghapus semuanya dari server.</p>

@@ -74,6 +74,19 @@ describe('before any credit moves', () => {
     expect(deps.complete).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['budget-free', 'budget', 'Kuota AI untuk kredit percobaan bulan ini sudah habis'],
+    ['refund-limit', 'rate-limit', 'Terlalu banyak percobaan AI yang gagal'],
+  ] as const)('answers the %s guard with the known code %s and its own message, no reserve', async (guard, error, text) => {
+    const deps = fakes({ guard })
+    const { status, body } = await run(cvBody, deps)
+    expect(status).toBe(429)
+    expect(expectFailure(body).error).toBe(error)
+    expect(expectFailure(body).message).toContain(text)
+    expect(deps.db.reserve).not.toHaveBeenCalled()
+    expect(deps.complete).not.toHaveBeenCalled()
+  })
+
   it('refuses an invalid body: 400, no reserve', async () => {
     const deps = fakes()
     for (const bad of [null, 'cv', { kind: 'chat' }, { ...cvBody, payload: { skills: 'React' } }]) {

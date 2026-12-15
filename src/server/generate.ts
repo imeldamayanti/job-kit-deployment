@@ -34,11 +34,19 @@ const MESSAGES = {
   unauthenticated: 'Masuk dulu untuk memakai AI.',
   insufficient: 'Kredit tidak cukup.',
   expired: 'Kreditmu sudah hangus. Beli kredit untuk melanjutkan.',
-  budget: 'Layanan AI penuh bulan ini.',
-  'rate-limit': 'Terlalu cepat, coba lagi sebentar.',
+  budget: 'Layanan AI penuh bulan ini. Kreditmu tidak terpakai.',
+  'rate-limit': 'Batas pemakaian AI per jam tercapai. Coba lagi dalam satu jam. Kreditmu tidak terpakai.',
   ai: 'AI sedang gangguan. Kreditmu tidak terpakai.',
   unreadable: 'Balasan AI tidak bisa dibaca. Kreditmu tidak terpakai.',
 } as const
+
+// A guard answer as the person sees it. The two extra answers keep the codes the extension already knows.
+const GUARD_REFUSALS: Record<Exclude<Awaited<ReturnType<Db['guard']>>, 'ok'>, { error: GenerateError; message: string }> = {
+  budget: { error: 'budget', message: MESSAGES.budget },
+  'budget-free': { error: 'budget', message: 'Kuota AI untuk kredit percobaan bulan ini sudah habis. Beli kredit untuk lanjut memakai AI. Kreditmu tidak terpakai.' },
+  'rate-limit': { error: 'rate-limit', message: MESSAGES['rate-limit'] },
+  'refund-limit': { error: 'rate-limit', message: 'Terlalu banyak percobaan AI yang gagal. Coba lagi dalam satu jam. Kreditmu tidak terpakai.' },
+}
 
 const failure = (status: number, error: GenerateError, message: string, credits: number | null, violations?: Violation[]): HandlerResult => ({
   status,
@@ -141,7 +149,7 @@ export async function handleGenerate(input: { userId: string | null; body: unkno
 
   try {
     const guard = await db.guard(userId, env.budgetUsd, env.rateLimit)
-    if (guard !== 'ok') return failure(429, guard, MESSAGES[guard], null)
+    if (guard !== 'ok') return failure(429, GUARD_REFUSALS[guard].error, GUARD_REFUSALS[guard].message, null)
   } catch (error) {
     report?.('guard', error)
     return failure(500, 'ai', MESSAGES.ai, null)

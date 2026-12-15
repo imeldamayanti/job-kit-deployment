@@ -35,9 +35,9 @@ afterEach(async () => {
   await db.close()
 })
 
-async function addUser(): Promise<string> {
+async function addUser(email?: string | null): Promise<string> {
   const id = randomUUID()
-  await db.query('insert into auth.users (id) values ($1)', [id])
+  await db.query('insert into auth.users (id, email) values ($1, $2)', [id, email === undefined ? `${id}@test.local` : email])
   return id
 }
 
@@ -123,6 +123,48 @@ describe('trial credits (ensure_account)', () => {
     expect(late.trial_granted_at).toBeNull()
     expect(late.credits_expire_at).toBeNull()
   }, 60_000)
+
+  it('gives the trial once per email: deleting the account and signing up again gives nothing', async () => {
+    const first = await addUser('Tes@Example.com')
+    expect((await ensureAccount(first)).credits).toBe(3)
+    await db.query('delete from auth.users where id = $1', [first])
+
+    const again = await ensureAccount(await addUser('tes@example.com'))
+    expect(again.credits).toBe(0)
+    expect(again.trial_granted_at).toBeNull()
+  })
+
+  it('treats Gmail dots and any +tag as the same email, but not dots elsewhere', async () => {
+    expect((await ensureAccount(await addUser('imelda.sari@gmail.com'))).credits).toBe(3)
+    expect((await ensureAccount(await addUser('ImeldaSari+kerja@googlemail.com'))).credits).toBe(0)
+    expect((await ensureAccount(await addUser('a.b@yahoo.com'))).credits).toBe(3)
+    expect((await ensureAccount(await addUser('ab+x@yahoo.com'))).credits).toBe(3)
+    expect((await ensureAccount(await addUser('ab@yahoo.com'))).credits).toBe(0)
+  })
+
+  it('keeps the daily cap after the accounts that used it are deleted', async () => {
+    const users: string[] = []
+    for (let i = 0; i < 30; i++) {
+      const user = await addUser()
+      await ensureAccount(user)
+      users.push(user)
+    }
+    await db.query('delete from auth.users where id = any($1::uuid[])', [users])
+    expect((await ensureAccount(await addUser())).credits).toBe(0)
+  }, 60_000)
+
+  it('gives no trial to a user without an email', async () => {
+    const acct = await ensureAccount(await addUser(null))
+    expect(acct.credits).toBe(0)
+    expect(acct.trial_granted_at).toBeNull()
+  })
+
+  it('stores only a hash of the email, never the address', async () => {
+    await ensureAccount(await addUser('rahasia@example.com'))
+    const { rows } = await db.query<{ email_key: string }>('select email_key from public.trial_grants')
+    expect(rows).toHaveLength(1)
+    expect(one(rows).email_key).toMatch(/^[0-9a-f]{64}$/)
+  })
 
   it('refuses a caller who is not signed in', async () => {
     await db.query(`select set_config('request.jwt.claim.sub', '', false)`)
@@ -472,7 +514,47 @@ describe('ai_guard', () => {
     await db.query(`update public.generations set created_at = now() - interval '2 hours' where user_id = $1`, [user])
     expect(await guard(user, 5, 30)).toBe('ok')
     expect(await guard(other, 0.3, 30)).toBe('budget') // the budget is global: 30 x 0.01 = 0.30
-    expect(await guard(other, 0.31, 30)).toBe('ok')
+    expect(await guard(other, 1.01, 30)).toBe('ok') // free spend 0.30 is under 30% of 1.01
+  })
+
+  it('stops accounts that never paid at 30% of the budget, while a paying account goes on', async () => {
+    const free = await addUser()
+    const paying = await addUser()
+    await ensureAccount(paying)
+    await pay((await newPurchase(paying)).id)
+    await db.query(`insert into public.generations (user_id, kind, credits, status, cost_usd) values ($1, 'cv', 1, 'done', 1.5)`, [free])
+
+    expect(await guard(free, 5, 30)).toBe('budget-free') // 1.5 >= 30% of 5
+    expect(await guard(paying, 5, 30)).toBe('ok')
+    expect(await guard(free, 5.01, 30)).toBe('ok')
+  })
+
+  it('counts what paying accounts spend against the whole budget only', async () => {
+    const free = await addUser()
+    const paying = await addUser()
+    await ensureAccount(paying)
+    await pay((await newPurchase(paying)).id)
+    await db.query(`insert into public.generations (user_id, kind, credits, status, cost_usd) values ($1, 'cv', 1, 'done', 3)`, [paying])
+
+    expect(await guard(free, 5, 30)).toBe('ok')
+    expect(await guard(paying, 3, 30)).toBe('budget')
+  })
+
+  it('returns refund-limit after 3 refunded calls in the last hour, per user', async () => {
+    const user = await addUser()
+    const other = await addUser()
+    await db.query(
+      `insert into public.generations (user_id, kind, credits, status, refund_reason, cost_usd)
+       select $1, 'letter', 1, 'refunded', 'ungrounded', 0.002 from generate_series(1, 2)`,
+      [user],
+    )
+    expect(await guard(user, 5, 30)).toBe('ok')
+    await db.query(`insert into public.generations (user_id, kind, credits, status, refund_reason, cost_usd) values ($1, 'letter', 1, 'refunded', 'ai', 0)`, [user])
+    expect(await guard(user, 5, 30)).toBe('refund-limit')
+    expect(await guard(other, 5, 30)).toBe('ok')
+
+    await db.query(`update public.generations set created_at = now() - interval '2 hours' where user_id = $1`, [user])
+    expect(await guard(user, 5, 30)).toBe('ok')
   })
 
   it('ignores spend from earlier months', async () => {
