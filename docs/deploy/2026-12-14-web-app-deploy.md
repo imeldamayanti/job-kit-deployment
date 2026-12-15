@@ -1,6 +1,6 @@
 # Deploy web app job-kit: rencana dan log
 
-Tanggal: 2026-12-14. Branch: `feat/web-app` (PR #2). Supabase: `ktgcjqxoohuvxwvsjhif` (ap-southeast-1). Pages: project `job-kit` di akun Cloudflare `Imeldadamayantik@gmail.com's Account`, `https://job-kit-3rr.pages.dev`. Browser: Chrome Mac "Browser 1", akun Google imeldadamayantik.
+Tanggal: 2026-12-14. Branch: `feat/web-app` (PR #2). Supabase: `dqzfyrrcpjcifaqpuduq` (ap-southeast-1, akun imeldadamayantik; sebelumnya `ktgcjqxoohuvxwvsjhif`). Pages: project `job-kit` di akun Cloudflare `Imeldadamayantik@gmail.com's Account`, `https://job-kit-3rr.pages.dev`. Browser: Chrome Mac "Browser 1", akun Google imeldadamayantik.
 
 ## Rencana
 
@@ -31,3 +31,9 @@ Yang tidak dilakukan Claude: mengetik kata sandi, kunci API, server key, atau ko
 | 10 | 7. RLS | Tidak ada | - | Anon: `user_docs`, `accounts`, RPC `put_user_doc` ditolak (42501); `packages` terbaca | Selesai |
 | 11 | 7. E2E web | Edit sesudah `localStorage.clear()` tidak naik ke server, sesi keluar setelah reload | Efek tes: sesi dan `docMeta` ikut terhapus, owner guard menahan push (sesuai desain) | Login ulang untuk tes tombstone | Menunggu OTP |
 | 12 | 4. Edge Functions | `npx supabase login` → `secrets list` 403 | CLI login ke akun `imeldadamayantik` (Chrome), bukan pemilik org `imeldamayanti` | Login ulang CLI dengan akun `imeldamayanti` (`npx supabase logout` lalu `npx supabase login --no-browser`, buka link di browser yang login `imeldamayanti`) | Menunggu PIC |
+| 13 | Pindah akun | CLI dan dashboard tidak bisa masuk ke org `imeldamayanti` | Pemilik project lama tidak bisa diakses dari Chrome/CLI | Keputusan PIC: buat ulang di akun `imeldadamayantik`. Project baru `dqzfyrrcpjcifaqpuduq` (Singapore). Project lama dibiarkan | Selesai |
+| 14 | 3. SQL (baru) | `supabase db query`: HostedMutationConsentRequiredError | CLI minta konfirmasi untuk mutasi di production | Jalankan ulang dengan `--yes` (disetujui PIC). `sync`, `telemetry`, `billing`, `docs`, `feedback`, `pg_cron`, `billing-cron`: 10 tabel RLS, 13 fungsi, 2 cron, paket basic | Selesai |
+| 15 | 4. Functions (baru) | `secrets set`/`functions deploy`: konfirmasi yang sama | Sama | `--yes`. 6 secrets non-rahasia diisi; `generate`, `create-payment` (verify_jwt) dan `midtrans-callback` (tanpa JWT) aktif. Preflight dari Pages: 204 + `Access-Control-Allow-Origin` benar | Selesai |
+| 16 | 5. Auth (baru) | Template email bawaan hanya berisi link, tidak bisa diubah | Supabase mewajibkan custom SMTP untuk mengedit template | Site URL diisi. SMTP Gmail diisi (host, port 587, username, pengirim). Chrome mengisi kolom password dengan password tersimpan lain; sudah dikosongkan | Menunggu App Password PIC |
+| 17 | 6. Pages (baru) | Tidak ada | - | Build dengan URL/key baru, deploy ulang; `config.js` live menunjuk ke `dqzfyrrcpjcifaqpuduq` | Selesai |
+| 18 | Secrets rahasia | `midtrans-callback` 500 | `MIDTRANS_SERVER_KEY`, `AI_BASE_URL`, `AI_API_KEY` belum ada; `EXTENSION_ID` belum ada (ekstensi belum terbit) | PIC isi sendiri lewat `npx supabase secrets set --remote=dqzfyrrcpjcifaqpuduq ...` | Menunggu PIC |
