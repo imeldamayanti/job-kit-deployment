@@ -267,6 +267,13 @@ describe('JobsPage: Nilai dengan AI', () => {
     expect(container?.textContent).toContain('Layanan AI penuh bulan ini. Kreditmu tidak terpakai.')
   })
 
+  it('says something when scoring throws (no network), and the button works again', async () => {
+    await renderWith({ ai: 'ready', onScore: async () => { throw new TypeError('Failed to fetch') } })
+    await click(find('Nilai dengan AI · 1 kredit'))
+    expect(container?.textContent).toContain('Tidak terhubung ke internet atau server. Coba lagi.')
+    expect(find('Nilai dengan AI · 1 kredit')?.hasAttribute('disabled')).toBe(false)
+  })
+
   it('with no credits: the button is off and Beli kredit is next to it', async () => {
     const onBuy = vi.fn()
     await renderWith({ ai: 'no-credits', onBuy })

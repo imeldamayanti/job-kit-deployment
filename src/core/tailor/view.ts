@@ -75,7 +75,7 @@ const VIEWS = {
   busy: { ...READY, busy: true },
   rejected: {
     ...READY, rejected: true,
-    message: 'Hasil AI ditolak karena memuat hal yang tidak ada di Profile-mu. Istilah "Kubernetes" tidak ada di pengalaman asalnya maupun daftar skill. Angka "50%" tidak ada di pengalaman asalnya.',
+    message: 'Hasil AI ditolak karena memuat hal yang tidak ada di profilmu. Istilah "Kubernetes" tidak ada di pengalaman asalnya maupun daftar skill. Angka "50%" tidak ada di pengalaman asalnya.',
   },
   stale: { ...READY, cv: sampleCv({ profileHash: 'berbeda' }), stale: true },
   off: { ...READY, availability: { ok: false, reason: 'no-key', message: 'Kunci API belum diisi. Isi di Atur Lowongan.', link: 'settings' } },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Job, JobStatus } from '../feed/types'
-import { advanceApplication, advanceOnFill, attachCv, attachLetter, noteDownload, createApplication, createManualApplication, deleteApplication, findByJobId, setStatus, updateApplication, validateManual } from './applications'
+import { advanceApplication, advanceOnFill, attachCv, attachLetter, noteDownload, createApplication, createManualApplication, deleteApplication, findByJobId, setStatus, toWebUrl, updateApplication, validateManual } from './applications'
 import { APP_STATUSES, type AppStatus, type Application, type ApplicationData, type CoverLetter, type TailoredCv } from './types'
 
 const NOW = new Date('2026-10-15T08:00:00.000Z')
@@ -150,7 +150,24 @@ describe('advanceApplication', () => {
   })
 })
 
+describe('toWebUrl', () => {
+  it('keeps http and https links, adds https:// to a bare address, and refuses anything else', () => {
+    expect(toWebUrl('  https://kalibrr.com/job/1 ')).toBe('https://kalibrr.com/job/1')
+    expect(toWebUrl('http://a.co')).toBe('http://a.co')
+    expect(toWebUrl('kalibrr.com/job/123')).toBe('https://kalibrr.com/job/123')
+    expect(toWebUrl('www.glints.com/id/opportunities/jobs/x')).toBe('https://www.glints.com/id/opportunities/jobs/x')
+    expect(toWebUrl('')).toBeNull()
+    expect(toWebUrl('javascript:alert(1)')).toBeNull()
+    expect(toWebUrl('mailto:hr@acme.test')).toBeNull()
+    expect(toWebUrl('belum ada')).toBeNull()
+  })
+})
+
 describe('updateApplication', () => {
+  it('stores a bare address typed as the job link with https:// in front', () => {
+    expect(updateApplication(appWith('draft'), { url: 'kalibrr.com/job/123' }, LATER).job.url).toBe('https://kalibrr.com/job/123')
+  })
+
   it('changes notes and follow-up date without touching status or history', () => {
     const app = appWith('applied')
 

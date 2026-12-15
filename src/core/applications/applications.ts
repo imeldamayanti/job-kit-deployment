@@ -41,6 +41,17 @@ const isWebUrl = (text: string) => {
   }
 }
 
+// A job link as something a browser can open: http(s) as typed, a bare address ("kalibrr.com/job/1") with https:// in front.
+// Null for anything else (empty, another scheme such as javascript: or mailto:, or words), so no broken link is drawn.
+export function toWebUrl(text: string): string | null {
+  const typed = text.trim()
+  if (typed === '') return null
+  if (isWebUrl(typed)) return typed
+  if (/^[a-z][a-z0-9+.-]*:/i.test(typed) || /\s/.test(typed)) return null
+  const withScheme = `https://${typed}`
+  return isWebUrl(withScheme) && /^[^/]+\.[a-z]{2,}(?:[/:?#]|$)/i.test(typed) ? withScheme : null
+}
+
 export function validateManual(input: ManualInput): ManualErrors {
   const errors: ManualErrors = {}
   if (input.title.trim() === '') errors.title = 'Isi judul lowongan.'
@@ -101,7 +112,7 @@ export function updateApplication(app: Application, patch: ApplicationPatch, now
     job: {
       ...app.job,
       description: patch.description ?? app.job.description,
-      url: patch.url === undefined ? app.job.url : patch.url.trim(),
+      url: patch.url === undefined ? app.job.url : (toWebUrl(patch.url) ?? patch.url.trim()),
     },
     updatedAt: now.toISOString(),
   }

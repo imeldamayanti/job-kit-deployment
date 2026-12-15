@@ -244,6 +244,17 @@ describe('ApplicationDetailPage · hapus lamaran', () => {
 
     expect(onDelete).toHaveBeenCalledTimes(1)
   })
+
+  it('when deleting fails, says so and lets the person try again', async () => {
+    const onDelete = vi.fn(async () => { throw new Error('quota') })
+    await render('detail', { onDelete })
+    await act(async () => button('Hapus lamaran')?.click())
+    const confirm = () => [...document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Hapus lamaran').at(-1)
+    await act(async () => confirm()?.click())
+
+    expect(document.body.textContent).toContain('Lamaran belum terhapus')
+    expect(confirm()?.hasAttribute('disabled')).toBe(false)
+  })
 })
 
 describe('ApplicationDetailPage · lamaran manual', () => {
@@ -271,6 +282,21 @@ describe('ApplicationDetailPage · lamaran manual', () => {
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://example.test/lowongan/9' }))
     expect([...document.querySelectorAll('a')].find((a) => a.textContent?.includes('Buka lowongan'))?.getAttribute('href')).toBe('https://example.test/lowongan/9')
     expect(button('Buka & isi')?.hasAttribute('disabled')).toBe(false)
+  })
+
+  it('opens a bare address as https, and says so when what was typed is not a web address', async () => {
+    await render('detail-manual')
+    const field = document.querySelector<HTMLInputElement>('input[type="url"]')!
+    const openLink = () => [...document.querySelectorAll('a')].find((a) => a.textContent?.includes('Buka lowongan'))
+
+    await type(field, 'kalibrr.com/job/123')
+    expect(openLink()?.getAttribute('href')).toBe('https://kalibrr.com/job/123')
+    expect(document.body.textContent).not.toContain('Ini bukan alamat web')
+
+    await type(field, 'belum ada')
+    expect(openLink()).toBeUndefined()
+    expect(button('Buka & isi')?.hasAttribute('disabled')).toBe(true)
+    expect(document.body.textContent).toContain('Ini bukan alamat web')
   })
 
   it('does not offer the link field for a posting that came from the feed', async () => {

@@ -46,10 +46,10 @@ import { App } from './App'
 const session: Session = { accessToken: 'a', refreshToken: 'r', expiresAt: 9_999_999_999, userId: 'u1', email: 'nama@example.test' }
 const status: AccountStatus = { credits: 3, paid: false, trialGranted: true, expiresAt: null, checkedAt: '2026-11-19T00:00:00.000Z' }
 // A feed shows its jobs once there are roles to look for and a source that is on.
-async function seedFeed(jobs: Job[]) {
+async function seedFeed(jobs: Job[], sourceOn = true) {
   const profile = createEmptyProfile()
   await saveProfile({ ...profile, jobPrefs: { ...profile.jobPrefs, roles: ['Frontend Engineer'] } })
-  await saveSettings(setSourceEnabled(createDefaultSettings(), 'lever', true))
+  await saveSettings(sourceOn ? setSourceEnabled(createDefaultSettings(), 'lever', true) : createDefaultSettings())
   await saveFeed(jobs)
 }
 const AT = '2026-11-18T08:00:00.000Z'
@@ -135,6 +135,15 @@ describe('web build, signed in', () => {
     expect(openJob).toHaveBeenCalledWith(expect.objectContaining({ id: 'j1' }))
     // The extension's hint about clicking the job-kit icon has no place here.
     expect(text()).not.toContain('Klik ikon job-kit')
+  })
+
+  // Sources can only be turned on in Atur Lowongan, which the web build does not have: imported jobs must still show.
+  it('lists imported jobs even though no source was ever turned on', async () => {
+    await seedFeed([job], false)
+    await render('#jobs')
+    expect(text()).not.toContain('Lowongan belum dinyalakan')
+    expect(text()).toContain('PT Contoh')
+    expect(buttons('Buka')).toHaveLength(1)
   })
 
   it('does not show the install prompt in Lowongan once there are jobs', async () => {

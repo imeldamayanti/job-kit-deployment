@@ -481,6 +481,25 @@ describe('refreshDocsOnVisible', () => {
   })
 })
 
+describe('refreshDocsOnVisible sends what is waiting when the page goes away', () => {
+  const fake = () => ({ refreshDocs: vi.fn(async () => {}), pushNow: vi.fn(async () => {}) }) as unknown as Pick<DocStore, 'refreshDocs' | 'pushNow'> & { pushNow: ReturnType<typeof vi.fn> }
+  const hidden = (value: boolean) => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (value ? 'hidden' : 'visible') })
+
+  it('pushes at once when the tab is hidden, on pagehide, and when the network is back', async () => {
+    const store = fake()
+    const stop = refreshDocsOnVisible(store)
+    hidden(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('pagehide'))
+    window.dispatchEvent(new Event('online'))
+    hidden(false)
+    expect(store.pushNow).toHaveBeenCalledTimes(3)
+    stop()
+    window.dispatchEvent(new Event('online'))
+    expect(store.pushNow).toHaveBeenCalledTimes(3)
+  })
+})
+
 describe('the cache changes hands while a request is out (sign-out, another account)', () => {
   it('drops a conflict answer for the old account instead of merging its copy into the emptied cache', async () => {
     const { store, applications } = await device('a.')

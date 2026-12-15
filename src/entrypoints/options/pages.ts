@@ -22,6 +22,14 @@ export const applicationRoute = (applicationId: string): Route => route('applica
 export const dataRoute: Route = route('data')
 export const accountRoute: Route = route('account')
 
+// The hash for a page, read back by routeFromHash. Profile tabs keep their short form (#contact).
+export function hashFromRoute(current: Route): string {
+  if (current.page === 'profile') return `#${current.section}`
+  if (current.page === 'jobs') return current.settings ? '#jobsettings' : '#jobs'
+  if (current.page === 'applications') return current.applicationId ? `#applications/${current.applicationId}` : '#applications'
+  return `#${current.page}`
+}
+
 // Old links such as #contact keep working: they open Profile on that tab.
 export function routeFromHash(hash: string): Route {
   const base = hash.replace(/^#/, '').split('?')[0] ?? ''
@@ -43,7 +51,7 @@ export function routeSubtitle(current: Route): string {
   if (current.page === 'jobs') return current.settings ? 'Sumber, jadwal, dan penilaian AI untuk lowongan harian.' : 'Lowongan yang cocok dengan profilmu, diambil tiap hari.'
   if (current.page === 'applications') return 'Semua lowongan yang kamu lamar, dari draf sampai hasil akhir.'
   if (current.page === 'data') return 'Cadangkan profilmu, atau mulai dari awal.'
-  if (current.page === 'account') return 'Simpan dan sinkronkan datamu antar perangkat. Opsional.'
+  if (current.page === 'account') return 'Saldo kredit dan akun tempat datamu disimpan.'
   return current.section === 'preferences'
     ? 'Dipakai untuk mencarikan dan menilai lowongan harian. Tidak dipakai saat mengisi form.'
     : 'Data yang dipakai untuk mengisi form lamaran. Tersimpan otomatis.'

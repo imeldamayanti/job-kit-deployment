@@ -26,7 +26,7 @@ const MESSAGES: Record<GenerateError, string> = {
   'invalid-request': 'Permintaan tidak bisa diproses.',
   ai: 'AI sedang gangguan. Kreditmu tidak terpakai.',
   unreadable: 'Balasan AI tidak bisa dibaca. Kreditmu tidak terpakai.',
-  ungrounded: 'Hasil AI ditolak karena memuat hal yang tidak ada di Profile-mu. Kreditmu tidak terpakai.',
+  ungrounded: 'Hasil AI ditolak karena memuat hal yang tidak ada di profilmu. Kreditmu tidak terpakai.',
 }
 // The server says "dulu" where a session has simply run out. Budget and rate-limit refusals keep the server's text: it
 // tells a trial quota or too many failed calls apart from the plain limits.

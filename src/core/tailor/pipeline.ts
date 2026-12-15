@@ -67,7 +67,7 @@ const MAX_SHOWN = 3
 export function ungroundedMessage(violations: Violation[]): string {
   const shown = violations.slice(0, MAX_SHOWN).map(violationMessage).join(' ')
   const more = violations.length > MAX_SHOWN ? ` Dan ${violations.length - MAX_SHOWN} lainnya.` : ''
-  return `Hasil AI ditolak karena memuat hal yang tidak ada di Profile-mu. ${shown}${more}`
+  return `Hasil AI ditolak karena memuat hal yang tidak ada di profilmu. ${shown}${more}`
 }
 
 // A failure leaves no CV behind (PRD §8): the caller keeps the earlier one and shows `message`.

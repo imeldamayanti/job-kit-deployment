@@ -113,7 +113,7 @@ describe('ApplicationsPage states', () => {
     const text = await render('empty')
     caps.extension = true
 
-    expect(text).toContain('Pilih lowongan di Lowongan, lalu tekan Siapkan lamaran.')
+    expect(text).toContain('Tekan Tambah lamaran untuk mencatat lowongan yang kamu lamar, atau impor lowongan di Lowongan lalu tekan Siapkan lamaran.')
     expect(text).not.toContain('Buka & isi')
   })
 

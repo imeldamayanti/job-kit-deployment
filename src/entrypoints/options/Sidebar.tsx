@@ -120,7 +120,7 @@ export function Sidebar({
         <Logo />
         <span className="text-[14px] font-bold text-text-primary">job-kit</span>
       </div>
-      <nav aria-label="Options" className="flex flex-row flex-wrap gap-1 md:flex-col">
+      <nav aria-label="Menu job-kit" className="flex flex-row flex-wrap gap-1 md:flex-col">
         {NAV_ITEMS.filter(({ id }) => !hidden.includes(id)).map(({ id, title }) => (
           <button
             key={id}

@@ -215,7 +215,7 @@ export function ApplicationsPage({
             body={
               capabilities.extension
                 ? 'Pilih lowongan di Lowongan, lalu tekan Siapkan lamaran. Lamaran yang kamu isi lewat Buka & isi juga muncul di sini.'
-                : 'Pilih lowongan di Lowongan, lalu tekan Siapkan lamaran.'
+                : 'Tekan Tambah lamaran untuk mencatat lowongan yang kamu lamar, atau impor lowongan di Lowongan lalu tekan Siapkan lamaran.'
             }
           >
             <Button onClick={onJobs}>Ke Lowongan</Button>

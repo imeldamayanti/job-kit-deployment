@@ -77,18 +77,19 @@ function TelemetryCard({ api }: { api: TelemetryApi }) {
 }
 
 // `credits` is the balance and history of the server build; the builds without accounts pass nothing and show none of it.
-export function AccountPage({ api, onExport, credits }: { api: AccountApi; onExport: () => void; credits?: CreditsProps }) {
+// onSignedOut: the page around it drops the account at once (balance, sidebar, gate) after Keluar or Hapus akun.
+export function AccountPage({ api, onExport, credits, onSignedOut }: { api: AccountApi; onExport: () => void; credits?: CreditsProps; onSignedOut?: () => void }) {
   return (
     <div className="flex flex-col gap-4">
       {credits && <CreditSection {...credits} />}
-      <AccountMain api={api} onExport={onExport} credits={credits?.status?.credits ?? 0} />
+      <AccountMain api={api} onExport={onExport} credits={credits?.status?.credits ?? 0} onSignedOut={onSignedOut} />
       <TelemetryCard api={api.telemetry} />
     </div>
   )
 }
 
 // `credits` is what is left on the balance, which deleting the account takes with it.
-function AccountMain({ api, onExport, credits }: { api: AccountApi; onExport: () => void; credits: number }) {
+function AccountMain({ api, onExport, credits, onSignedOut }: { api: AccountApi; onExport: () => void; credits: number; onSignedOut?: () => void }) {
   const [info, setInfo] = useState<AccountInfo | null>(null)
   const [step, setStep] = useState<'email' | 'code'>('email')
   const [email, setEmail] = useState('')
@@ -135,8 +136,9 @@ function AccountMain({ api, onExport, credits }: { api: AccountApi; onExport: ()
       if (!result.ok) return setMessage(failureText(result.reason))
       setDeleting(false)
       setTyped('')
-      setMessage('Akun dihapus. Data sinkron ikut terhapus; catatan pembelian dan pemakaian kredit tetap disimpan, tidak lagi terkait dengan akunmu. Data di browser ini tetap ada.')
+      setMessage(`Akun dihapus. Data sinkron ikut terhapus; catatan pembelian dan pemakaian kredit tetap disimpan, tidak lagi terkait dengan akunmu. ${capabilities.extension ? 'Data di browser ini tetap ada.' : 'Data di browser ini juga dihapus.'}`)
       await refresh()
+      onSignedOut?.()
     })
 
   if (info === null) return null
@@ -184,7 +186,7 @@ function AccountMain({ api, onExport, credits }: { api: AccountApi; onExport: ()
         <h2 className="text-[15px] font-bold text-text-primary">Akun dan sinkron</h2>
         <p className="text-[13px] text-text-secondary">Masuk sebagai <b>{info.email}</b>. Data tersimpan di akunmu dan sama di web dan extension.</p>
         <div>
-          <Button variant="secondary" disabled={busy} onClick={() => void run(async () => { await api.signOut(); await refresh() })}>Keluar</Button>
+          <Button variant="secondary" disabled={busy} onClick={() => void run(async () => { await api.signOut(); await refresh(); onSignedOut?.() })}>Keluar</Button>
         </div>
         {notice}
       </section>

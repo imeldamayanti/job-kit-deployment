@@ -474,12 +474,22 @@ export const remoteDocSize = docs.remoteSize
 export const adoptLocalDoc = docs.adoptLocal
 export const resetDoc = docs.resetDoc
 
-// Options and the side panel read the server again whenever they come back into view (and once on mount).
-export function refreshDocsOnVisible(): () => void {
+// Options and the side panel read the server again whenever they come back into view (and once on mount). When the page
+// goes away (hidden, closed) or the network comes back, what is still waiting is sent at once instead of after the 1.5 s
+// debounce, so an edit made just before closing the tab reaches the account.
+export function refreshDocsOnVisible(store: Pick<DocStore, 'refreshDocs' | 'pushNow'> = docs): () => void {
+  const push = () => void store.pushNow().catch(() => undefined)
   const onChange = () => {
-    if (document.visibilityState === 'visible') void refreshDocs().catch(() => undefined)
+    if (document.visibilityState === 'visible') void store.refreshDocs().catch(() => undefined)
+    else push()
   }
-  onChange()
+  if (document.visibilityState === 'visible') onChange()
   document.addEventListener('visibilitychange', onChange)
-  return () => document.removeEventListener('visibilitychange', onChange)
+  window.addEventListener('pagehide', push)
+  window.addEventListener('online', push)
+  return () => {
+    document.removeEventListener('visibilitychange', onChange)
+    window.removeEventListener('pagehide', push)
+    window.removeEventListener('online', push)
+  }
 }

@@ -1,4 +1,5 @@
 import { RefreshCw, SlidersHorizontal, Sparkles, Upload } from 'lucide-react'
+import { failureText } from '../../core/sync/messages'
 import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react'
 import { aiErrorMessage } from '../../core/ai/errors'
 import { importMessage, type ImportResult } from '../../core/feed/import'
@@ -153,7 +154,8 @@ export function JobsPage({
     runs: live.runs,
     state: live.state,
     hasRoles: profile ? canEnableFeed(profile.jobPrefs) : false,
-    anySourceOn: settings ? Object.values(settings.sources).some(Boolean) : false,
+    // The web build cannot turn sources on (no Atur Lowongan); what it has are imported jobs, which must show.
+    anySourceOn: !capabilities.extension || (settings ? Object.values(settings.sources).some(Boolean) : false),
   }
   const [filter, setFilter] = useState<FeedFilter>({ tab: 'recommended', workplace: 'all', query: '', status: 'all', ...preview?.filter })
   const [order, setOrder] = useState<FeedOrder>('score')
@@ -201,6 +203,9 @@ export function JobsPage({
     setScored(null)
     try {
       setScored(await access.onScore())
+    } catch {
+      // A thrown request (offline, the server unreachable) must not end in silence.
+      setScored({ ok: false, text: failureText('network') })
     } finally {
       setScoring(false)
     }

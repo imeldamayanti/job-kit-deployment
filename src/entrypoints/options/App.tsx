@@ -33,7 +33,7 @@ import { ExperienceSection } from './ExperienceSection'
 import { FirstSyncChoice } from './FirstSyncChoice'
 import { JobSettingsPage } from './JobSettingsPage'
 import { JobsPage } from './JobsPage'
-import { accountRoute, applicationRoute, applicationsRoute, dataRoute, jobsRoute, profileRoute, routeFromHash, routeSubtitle, routeTitle, type PageId, type Route } from './pages'
+import { accountRoute, applicationRoute, applicationsRoute, dataRoute, jobsRoute, profileRoute, hashFromRoute, routeFromHash, routeSubtitle, routeTitle, type PageId, type Route } from './pages'
 import { ProjectsSection } from './ProjectsSection'
 import { PersonalSection } from './PersonalSection'
 import { PreferencesSection } from './PreferencesSection'
@@ -93,8 +93,21 @@ export function App() {
   const go = (target: Route) => {
     const next = reachable(target)
     setRoute(next)
+    // The address bar follows the page (a history entry each time), so Back, reload and a copied link land here.
+    const hash = hashFromRoute(next)
+    if (location.hash.split('?')[0] !== hash) history.pushState(null, '', hash)
     if (next.page === 'jobs' && !next.settings && !locked) live.markSeen()
   }
+  // Back and Forward (and a hash typed by hand) change the page too.
+  useEffect(() => {
+    const follow = () => setRoute(reachable(routeFromHash(location.hash)))
+    window.addEventListener('hashchange', follow)
+    window.addEventListener('popstate', follow)
+    return () => {
+      window.removeEventListener('hashchange', follow)
+      window.removeEventListener('popstate', follow)
+    }
+  }, [])
   const choose = (id: PageId) =>
     go(id === 'profile' ? profileRoute(route.section) : id === 'jobs' ? jobsRoute() : id === 'applications' ? applicationsRoute() : id === 'account' ? accountRoute : dataRoute)
   const section = (id: SectionId) => route.section === id
@@ -268,7 +281,7 @@ export function App() {
               />
             )}
             {route.page === 'data' && <DataPage profile={profile} commit={commit} />}
-            {route.page === 'account' && <AccountPage api={accountApi} onExport={() => go(dataRoute)} credits={accounts ? { status: access.status, now: new Date(), onBuy: buy, loadLedger } : undefined} />}
+            {route.page === 'account' && <AccountPage api={accountApi} onExport={() => go(dataRoute)} credits={accounts ? { status: access.status, now: new Date(), onBuy: buy, loadLedger } : undefined} onSignedOut={() => { setLoginOpen(false); access.signedOut() }} />}
           </div>
           )}
         </main>

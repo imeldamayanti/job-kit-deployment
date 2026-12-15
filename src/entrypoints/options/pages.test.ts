@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { accountRoute, applicationRoute, applicationsRoute, dataRoute, jobsRoute, NAV_ITEMS, profileRoute, routeFromHash, routeSubtitle, routeTitle } from './pages'
+import { accountRoute, applicationRoute, applicationsRoute, dataRoute, hashFromRoute, jobsRoute, NAV_ITEMS, profileRoute, routeFromHash, routeSubtitle, routeTitle } from './pages'
 
 describe('routeFromHash', () => {
   it('opens Profile on the tab an old link names', () => {
@@ -18,6 +18,16 @@ describe('routeFromHash', () => {
     expect(routeFromHash('#jobs')).toEqual(jobsRoute())
     expect(routeFromHash('#jobs?state=empty')).toEqual(jobsRoute())
     expect(routeFromHash('#jobsettings')).toEqual(jobsRoute(true))
+  })
+})
+
+describe('hashFromRoute', () => {
+  // The address bar follows the page, so Back, reload and a copied link land where the person was.
+  it('gives a hash that routeFromHash reads back as the same page', () => {
+    for (const route of [profileRoute('personal'), profileRoute('experience'), jobsRoute(), jobsRoute(true), applicationsRoute(), applicationRoute('app-7'), dataRoute, accountRoute]) {
+      expect(routeFromHash(hashFromRoute(route))).toEqual(route)
+    }
+    expect(hashFromRoute(applicationRoute('app-7'))).toBe('#applications/app-7')
   })
 })
 
@@ -59,6 +69,8 @@ describe('titles', () => {
 describe('Akun route', () => {
   it('opens from #account', () => {
     expect(routeFromHash('#account')).toEqual(accountRoute)
+    // Signing in is required (web and extension), so the page must not call itself optional.
+    expect(routeSubtitle(accountRoute)).not.toContain('Opsional')
     expect(routeTitle(accountRoute)).toBe('Akun')
   })
 })

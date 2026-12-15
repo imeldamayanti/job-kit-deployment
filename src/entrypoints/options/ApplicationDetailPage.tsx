@@ -1,5 +1,6 @@
 import { Check, ExternalLink, FileText, Pencil, Send, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { toWebUrl } from '../../core/applications/applications'
 import { historyOf, summarySteps, type SummaryStep } from '../../core/applications/detail'
 import { APP_STATUSES, type AppStatus, type Application } from '../../core/applications/types'
 import { DETAIL_TABS, formatShortDate, sourceLabel, STATUS_LABEL, type DetailTab } from '../../core/applications/view'
@@ -123,7 +124,9 @@ export function ApplicationDetailPage({
       ...(isManual ? { url: next.url } : {}),
     })
   }
-  const hasLink = url.trim() !== ''
+  // A bare address opens as https; anything that is not a web address draws no link and says so under the field.
+  const link = toWebUrl(url)
+  const hasLink = link !== null
 
   const steps = summarySteps(application, capabilities.extension)
   const history = historyOf(application)
@@ -133,9 +136,16 @@ export function ApplicationDetailPage({
     <TextField label="Tindak lanjut (opsional)" type="date" value={followUp} onChange={(event) => edit({ followUp: event.target.value })} />
   )
 
+  const [deleteFailed, setDeleteFailed] = useState(false)
   const remove = async () => {
     setDeleting(true)
-    await onDelete()
+    setDeleteFailed(false)
+    try {
+      await onDelete()
+    } catch {
+      setDeleting(false)
+      setDeleteFailed(true)
+    }
   }
 
   return (
@@ -159,7 +169,7 @@ export function ApplicationDetailPage({
           </Select>
           {hasLink && (
           <a
-            href={url.trim()}
+            href={link ?? undefined}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-border-strong bg-surface px-4 text-[13px] font-semibold text-accent transition-colors duration-150 hover:bg-accent-wash focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
@@ -193,7 +203,10 @@ export function ApplicationDetailPage({
             </Card>
             <Card title="Lowongan">
               {isManual && (
-                <TextField label="Link lowongan" type="url" placeholder="https://…" value={url} onChange={(event) => edit({ url: event.target.value })} />
+                <>
+                  <TextField label="Link lowongan" type="url" placeholder="https://…" value={url} onChange={(event) => edit({ url: event.target.value })} />
+                  {url.trim() !== '' && !hasLink && <p role="status" className="text-[12px] text-amber-700">Ini bukan alamat web. Tempel link lowongannya, misalnya https://…</p>}
+                </>
               )}
               {pasteMode ? (
                 <>
@@ -274,12 +287,13 @@ export function ApplicationDetailPage({
       {confirming ? (
         <div role="alertdialog" aria-label="Hapus lamaran" className="flex flex-col gap-3 rounded-xl border border-border bg-rose-50 p-4">
           <p className="text-[13px] text-text-primary">
-            Hapus lamaran ke <b>{application.job.company}</b>? CV dan suratnya ikut terhapus. Lowongannya tetap ada di tab Disimpan.
+            Hapus lamaran ke <b>{application.job.company}</b>? CV dan suratnya ikut terhapus.{isManual ? '' : ' Lowongannya tetap ada di tab Disimpan.'}
           </p>
           <div className="flex gap-2">
             <Button variant="secondary" onClick={() => setConfirming(false)} disabled={deleting}>Batal</Button>
             <Button variant="danger" onClick={() => void remove()} disabled={deleting}>Hapus lamaran</Button>
           </div>
+          {deleteFailed && <p role="status" className="text-[13px] text-rose-700">Lamaran belum terhapus. Coba lagi.</p>}
         </div>
       ) : (
         <div>
