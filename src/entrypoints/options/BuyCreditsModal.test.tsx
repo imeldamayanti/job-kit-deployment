@@ -61,6 +61,20 @@ async function open(onPaid: () => void = () => {}, onClose?: () => void) {
   await flush()
 }
 
+describe('before payments open (soon)', () => {
+  it('says buying opens soon, asks the server for nothing, and closes from Tutup', async () => {
+    const onClose = vi.fn()
+    await mount(<BuyCreditsModal soon onClose={onClose} onPaid={() => {}} />)
+    expect(document.body.textContent).toContain('Pembelian kredit segera hadir')
+    expect(document.body.textContent).toContain('Rp20.000')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(createPayment).not.toHaveBeenCalled()
+    expect(purchaseStatus).not.toHaveBeenCalled()
+    await click(button('Tutup'))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+})
+
 beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date(NOW))

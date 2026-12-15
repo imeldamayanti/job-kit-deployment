@@ -44,6 +44,10 @@ export function expiryWarning(status: AccountStatus | null, now: Date): boolean 
 }
 
 // The one package on sale. The server holds the real price (table `packages`); this is for display.
+// Buying is open once the Midtrans account is verified and MIDTRANS_SERVER_KEY is set. Until then every "Beli kredit"
+// opens a "segera hadir" modal that asks the server for nothing.
+export const PAYMENTS_OPEN = false
+
 export const PACKAGE = { id: 'basic', priceIdr: 20000, credits: 50 } as const
 
 // "Rp20.000": dots between thousands, written by hand so it never depends on the browser's locale data.

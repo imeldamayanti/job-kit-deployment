@@ -23,6 +23,7 @@ import { ApplicationDetailPage } from './ApplicationDetailPage'
 import { ApplicationsPage } from './ApplicationsPage'
 import { Empty } from './EmptyState'
 import { AccountPage } from './AccountPage'
+import { PAYMENTS_OPEN } from '../../core/account/access'
 import { BuyCreditsModal } from './BuyCreditsModal'
 import { accountApi } from '../../platform/sync-api'
 import { DataPage } from './DataPage'
@@ -273,7 +274,7 @@ export function App() {
         </main>
       </div>
       <DocNotice />
-      {accounts && buying && !locked && <BuyCreditsModal onClose={() => setBuying(false)} onPaid={() => void refreshAccess()} />}
+      {accounts && buying && !locked && <BuyCreditsModal soon={!PAYMENTS_OPEN} onClose={() => setBuying(false)} onPaid={() => void refreshAccess()} />}
     </div>
   )
 }

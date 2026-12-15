@@ -208,6 +208,13 @@ describe('signed in, trial credits used up: only AI stops', () => {
     expect(sidebar().textContent).toContain('Percobaanmu habis. Hanya AI yang berhenti; halaman dan datamu tetap terbuka.')
   })
 
+  it('Beli kredit says buying opens soon while payments are not open yet', async () => {
+    trialOver()
+    await render('#jobs?state=list')
+    await click(buttons('Beli kredit')[0])
+    expect(document.body.textContent).toContain('Pembelian kredit segera hadir')
+  })
+
   it('keeps Lamaran open and editable', async () => {
     trialOver()
     await render('#applications?state=list')

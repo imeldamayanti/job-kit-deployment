@@ -12,6 +12,11 @@ vi.mock('../../platform/sync', async (importOriginal) => ({
   currentSession: vi.fn(),
   storedUserId: vi.fn(),
 }))
+// The purchase flow as it runs once payments are open.
+vi.mock('../../core/account/access', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../core/account/access')>()),
+  PAYMENTS_OPEN: true,
+}))
 vi.mock('../../platform/account', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../platform/account')>()),
   loadAccountStatus: vi.fn(),
