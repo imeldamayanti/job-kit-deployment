@@ -24,7 +24,7 @@ describe('corsHeaders', () => {
 })
 
 describe('corsHeaders with site origins', () => {
-  const SITE = 'https://job-kit-3rr.pages.dev'
+  const SITE = 'https://jobkit-id.pages.dev'
 
   it('reflects an origin from the site allow list, exactly as sent', () => {
     const headers = corsHeaders(request(SITE), 'abc', [SITE])
@@ -38,9 +38,9 @@ describe('corsHeaders with site origins', () => {
 
   it('omits Allow-Origin for an origin that is not on the list, a prefix of it, or a subdomain of it', () => {
     expect(corsHeaders(request('https://evil.test'), 'abc', [SITE])['Access-Control-Allow-Origin']).toBeUndefined()
-    expect(corsHeaders(request('https://job-kit-3rr.pages.dev.evil.test'), 'abc', [SITE])['Access-Control-Allow-Origin']).toBeUndefined()
-    expect(corsHeaders(request('https://x.job-kit-3rr.pages.dev'), 'abc', [SITE])['Access-Control-Allow-Origin']).toBeUndefined()
-    expect(corsHeaders(request('http://job-kit-3rr.pages.dev'), 'abc', [SITE])['Access-Control-Allow-Origin']).toBeUndefined()
+    expect(corsHeaders(request('https://jobkit-id.pages.dev.evil.test'), 'abc', [SITE])['Access-Control-Allow-Origin']).toBeUndefined()
+    expect(corsHeaders(request('https://x.jobkit-id.pages.dev'), 'abc', [SITE])['Access-Control-Allow-Origin']).toBeUndefined()
+    expect(corsHeaders(request('http://jobkit-id.pages.dev'), 'abc', [SITE])['Access-Control-Allow-Origin']).toBeUndefined()
   })
 
   it('never answers with a wildcard, and defaults to no site origins', () => {
@@ -51,17 +51,17 @@ describe('corsHeaders with site origins', () => {
 
 describe('parseOrigins', () => {
   it('splits on commas, trims, drops blanks, and keeps only https origins', () => {
-    expect(parseOrigins('https://job-kit-3rr.pages.dev, https://example.test:8443 ,, ')).toEqual([
-      'https://job-kit-3rr.pages.dev',
+    expect(parseOrigins('https://jobkit-id.pages.dev, https://example.test:8443 ,, ')).toEqual([
+      'https://jobkit-id.pages.dev',
       'https://example.test:8443',
     ])
   })
 
   it('drops http, paths, wildcards and anything that is not an exact origin', () => {
-    expect(parseOrigins('http://job-kit-3rr.pages.dev')).toEqual([])
-    expect(parseOrigins('https://job-kit-3rr.pages.dev/app/')).toEqual([])
+    expect(parseOrigins('http://jobkit-id.pages.dev')).toEqual([])
+    expect(parseOrigins('https://jobkit-id.pages.dev/app/')).toEqual([])
     expect(parseOrigins('*')).toEqual([])
-    expect(parseOrigins('job-kit-3rr.pages.dev')).toEqual([])
+    expect(parseOrigins('jobkit-id.pages.dev')).toEqual([])
   })
 
   it('returns an empty list for an unset or blank value', () => {

@@ -31,14 +31,14 @@ supabase secrets set --project-ref dqzfyrrcpjcifaqpuduq \
   MIDTRANS_MODE=sandbox \
   MIDTRANS_SERVER_KEY=<server key Midtrans, sandbox atau production sesuai mode> \
   EXTENSION_ID=<id ekstensi Chrome> \
-  SITE_ORIGINS=https://job-kit-3rr.pages.dev
+  SITE_ORIGINS=https://jobkit-id.pages.dev
 ```
 
 - `AI_PRICE_IN` dan `AI_PRICE_OUT`: dolar per juta token, dipakai untuk menghitung biaya tiap panggilan.
 - `RATE_LIMIT_PER_HOUR` (opsional, bawaan 30): panggilan `generate` per akun per jam.
 - `MIDTRANS_MODE`: `sandbox` atau `production`. Pakai `production` hanya setelah verifikasi sandbox di bawah lolos dan server key production diisi. Server key sandbox dan production berbeda; jangan dicampur.
 - `EXTENSION_ID`: hanya origin `chrome-extension://<id>` ini yang boleh memanggil `generate` dan `create-payment` dari browser.
-- `SITE_ORIGINS`: daftar origin website dipisah koma (hanya `https://`, tanpa path). Tulis tiap origin dengan huruf kecil, tanpa port, dan tanpa garis miring di akhir (`https://job-kit-3rr.pages.dev`, bukan `https://Job-Kit-3rr.pages.dev/`): entri yang ditulis lain diabaikan, jadi panggilan dari situs itu ditolak. Hanya origin ini yang boleh memanggil `generate` dan `create-payment` dari browser selain ekstensi. Isi dengan origin Cloudflare Pages tempat web app berjalan.
+- `SITE_ORIGINS`: daftar origin website dipisah koma (hanya `https://`, tanpa path). Tulis tiap origin dengan huruf kecil, tanpa port, dan tanpa garis miring di akhir (`https://jobkit-id.pages.dev`, bukan `https://Jobkit-Id.pages.dev/`): entri yang ditulis lain diabaikan, jadi panggilan dari situs itu ditolak. Hanya origin ini yang boleh memanggil `generate` dan `create-payment` dari browser selain ekstensi. Isi dengan origin Cloudflare Pages tempat web app berjalan.
 
 ### Notifikasi Midtrans
 

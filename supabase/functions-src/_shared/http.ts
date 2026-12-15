@@ -17,7 +17,7 @@ export function corsHeaders(req: Request, extensionId: string | undefined, siteO
   return headers
 }
 
-// SITE_ORIGINS: comma-separated https origins of the website, e.g. https://job-kit-3rr.pages.dev. Anything that is not a bare https origin is dropped.
+// SITE_ORIGINS: comma-separated https origins of the website, e.g. https://jobkit-id.pages.dev. Anything that is not a bare https origin is dropped.
 export function parseOrigins(value: string | undefined): string[] {
   return (value ?? '')
     .split(',')
