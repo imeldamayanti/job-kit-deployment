@@ -157,7 +157,7 @@ select public.trial_email_key(u.email), min(a.trial_granted_at)
   group by 1
 on conflict (email_key) do nothing;
 
--- ensure_account: called by the signed-in user. Creates their account row and gives 3 trial credits valid for a year,
+-- ensure_account: called by the signed-in user. Creates their account row and gives 20 trial credits valid for a year,
 -- once per email (trial_grants, which outlives the account), unless 30 trials were already given today (Jakarta time).
 create or replace function public.ensure_account() returns public.accounts
 language plpgsql security definer set search_path = '' as $$
@@ -166,6 +166,7 @@ declare
   v_acct public.accounts;
   v_given integer;
   v_key text;
+  v_trial_credits constant integer := 20;
 begin
   if v_user is null then
     raise exception 'unauthenticated' using errcode = '28000';
@@ -186,12 +187,12 @@ begin
     if v_given < 30 and not exists (select 1 from public.trial_grants where email_key = v_key) then
       insert into public.trial_grants (email_key) values (v_key);
       update public.accounts
-        set credits = credits + 3,
+        set credits = credits + v_trial_credits,
             trial_granted_at = now(),
             credits_expire_at = greatest(coalesce(credits_expire_at, now()), now() + interval '1 year')
         where user_id = v_user
         returning * into v_acct;
-      insert into public.credit_ledger (user_id, delta, reason) values (v_user, 3, 'trial');
+      insert into public.credit_ledger (user_id, delta, reason) values (v_user, v_trial_credits, 'trial');
     end if;
   end if;
 

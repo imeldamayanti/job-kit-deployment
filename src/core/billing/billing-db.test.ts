@@ -17,6 +17,9 @@ type Account = {
   credits_expire_at: Date | null
 }
 
+// Trial credits per new email (billing.sql, ensure_account).
+const TRIAL = 20
+
 let db: PGlite
 
 beforeEach(async () => {
@@ -106,18 +109,18 @@ function one<T>(rows: T[]): T {
 const daysFromNow = (d: Date) => (d.getTime() - Date.now()) / 86_400_000
 
 describe('trial credits (ensure_account)', () => {
-  it('gives 3 trial credits once, expiring in a year', async () => {
+  it('gives 20 trial credits once, expiring in a year', async () => {
     const user = await addUser()
     await ensureAccount(user)
     const acct = await ensureAccount(user)
-    expect(acct.credits).toBe(3)
+    expect(acct.credits).toBe(TRIAL)
     expect(acct.trial_granted_at).not.toBeNull()
     expect((await ledgerRows(user)).filter((r) => r.reason === 'trial')).toHaveLength(1)
     expect(daysFromNow(acct.credits_expire_at!)).toBeCloseTo(365, 0)
   })
 
   it('stops granting trials after 30 accounts in one Jakarta day', async () => {
-    for (let i = 0; i < 30; i++) expect((await ensureAccount(await addUser())).credits).toBe(3)
+    for (let i = 0; i < 30; i++) expect((await ensureAccount(await addUser())).credits).toBe(TRIAL)
     const late = await ensureAccount(await addUser())
     expect(late.credits).toBe(0)
     expect(late.trial_granted_at).toBeNull()
@@ -126,7 +129,7 @@ describe('trial credits (ensure_account)', () => {
 
   it('gives the trial once per email: deleting the account and signing up again gives nothing', async () => {
     const first = await addUser('Tes@Example.com')
-    expect((await ensureAccount(first)).credits).toBe(3)
+    expect((await ensureAccount(first)).credits).toBe(TRIAL)
     await db.query('delete from auth.users where id = $1', [first])
 
     const again = await ensureAccount(await addUser('tes@example.com'))
@@ -135,10 +138,10 @@ describe('trial credits (ensure_account)', () => {
   })
 
   it('treats Gmail dots and any +tag as the same email, but not dots elsewhere', async () => {
-    expect((await ensureAccount(await addUser('imelda.sari@gmail.com'))).credits).toBe(3)
+    expect((await ensureAccount(await addUser('imelda.sari@gmail.com'))).credits).toBe(TRIAL)
     expect((await ensureAccount(await addUser('ImeldaSari+kerja@googlemail.com'))).credits).toBe(0)
-    expect((await ensureAccount(await addUser('a.b@yahoo.com'))).credits).toBe(3)
-    expect((await ensureAccount(await addUser('ab+x@yahoo.com'))).credits).toBe(3)
+    expect((await ensureAccount(await addUser('a.b@yahoo.com'))).credits).toBe(TRIAL)
+    expect((await ensureAccount(await addUser('ab+x@yahoo.com'))).credits).toBe(TRIAL)
     expect((await ensureAccount(await addUser('ab@yahoo.com'))).credits).toBe(0)
   })
 
@@ -176,7 +179,7 @@ describe('reserve and settle', () => {
   it('reserves under a row lock: balance 1, two reserves leave one insufficient', async () => {
     const user = await addUser()
     await ensureAccount(user)
-    await adjust(user, -2)
+    await adjust(user, 1 - TRIAL)
     // pglite serves one connection, so the two calls run back to back; `for update` is checked in sql.test.ts.
     const results = await Promise.allSettled([reserve(user), reserve(user)])
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
@@ -190,7 +193,7 @@ describe('reserve and settle', () => {
     await ensureAccount(user)
     await db.query(`update public.accounts set credits_expire_at = now() - interval '1 day' where user_id = $1`, [user])
     await expect(reserve(user)).rejects.toThrow(/^expired$/)
-    expect((await account(user)).credits).toBe(3)
+    expect((await account(user)).credits).toBe(TRIAL)
   })
 
   it('rejects a reserve for a user with no account', async () => {
@@ -202,14 +205,14 @@ describe('reserve and settle', () => {
     await ensureAccount(user)
 
     const kept = await reserve(user)
-    expect(await settle(kept, true)).toBe(2)
-    expect(await settle(kept, false, 'late')).toBe(2) // already done: no effect
+    expect(await settle(kept, true)).toBe(TRIAL - 1)
+    expect(await settle(kept, false, 'late')).toBe(TRIAL - 1) // already done: no effect
 
     const failed = await reserve(user, 'letter')
-    expect((await account(user)).credits).toBe(1)
-    expect(await settle(failed, false, 'model-error')).toBe(2)
-    expect(await settle(failed, false, 'model-error')).toBe(2)
-    expect(await settle(failed, true)).toBe(2)
+    expect((await account(user)).credits).toBe(TRIAL - 2)
+    expect(await settle(failed, false, 'model-error')).toBe(TRIAL - 1)
+    expect(await settle(failed, false, 'model-error')).toBe(TRIAL - 1)
+    expect(await settle(failed, true)).toBe(TRIAL - 1)
 
     const { rows } = await db.query<{ status: string; refund_reason: string | null; model: string | null; finished_at: Date | null }>(
       'select status, refund_reason, model, finished_at from public.generations where id = $1',
@@ -229,7 +232,7 @@ describe('payments', () => {
     expect(await pay(p.id)).toBe('paid')
     expect(await pay(p.id)).toBe('paid')
     const acct = await account(user)
-    expect(acct.credits).toBe(53)
+    expect(acct.credits).toBe(TRIAL + 50)
     expect(acct.unlocked_at).not.toBeNull()
     expect(daysFromNow(acct.credits_expire_at!)).toBeCloseTo(365, 0)
     expect((await ledgerRows(user)).filter((r) => r.reason === 'purchase')).toEqual([{ delta: 50, reason: 'purchase' }])
@@ -249,7 +252,7 @@ describe('payments', () => {
     expect(await pay(p.id, 'PAID', 10000)).toBe('mismatch')
     expect(await pay(p.id, 'PAID', 10800)).toBe('mismatch') // a settled row is never reopened
     const acct = await account(user)
-    expect(acct.credits).toBe(3)
+    expect(acct.credits).toBe(TRIAL)
     expect(acct.unlocked_at).toBeNull()
   })
 
@@ -259,7 +262,7 @@ describe('payments', () => {
     const p = await newPurchase(user)
     expect(await pay(p.id, 'EXPIRED')).toBe('expired')
     expect(await pay(p.id, 'PAID')).toBe('paid')
-    expect((await account(user)).credits).toBe(53)
+    expect((await account(user)).credits).toBe(TRIAL + 50)
   })
 
   it('apply_payment FAILED ends a pending purchase and ignores an unknown status', async () => {
@@ -268,7 +271,7 @@ describe('payments', () => {
     const p = await newPurchase(user)
     expect(await pay(p.id, 'UNPAID')).toBe('pending')
     expect(await pay(p.id, 'FAILED')).toBe('failed')
-    expect((await account(user)).credits).toBe(3)
+    expect((await account(user)).credits).toBe(TRIAL)
   })
 
   it('apply_payment rejects an unknown purchase', async () => {
@@ -352,7 +355,7 @@ describe('payments', () => {
     expect(await pay(p.id, 'PAID', 10800, 'T-first')).toBe('paid') // the same callback again
     expect(await pay(p.id, 'PAID', 10800, 'T-orphan')).toBe('duplicate')
     expect(await pay(p.id, 'PAID', 10800, 'T-orphan')).toBe('duplicate')
-    expect((await account(user)).credits).toBe(53)
+    expect((await account(user)).credits).toBe(TRIAL + 50)
     expect((await ledgerRows(user)).filter((r) => r.reason === 'purchase')).toEqual([{ delta: 50, reason: 'purchase' }])
     const { rows } = await db.query<{ status: string; gateway_reference: string }>('select status, gateway_reference from public.purchases where id = $1', [p.id])
     expect(one(rows)).toEqual({ status: 'paid', gateway_reference: 'T-first' })
@@ -375,7 +378,7 @@ describe('payments', () => {
     // The recorded transaction still ends it, and can still be paid afterwards.
     expect(await pay(p.id, 'EXPIRED', 10800, 'T-real')).toBe('expired')
     expect(await pay(p.id, 'PAID', 10800, 'T-real')).toBe('paid')
-    expect((await account(user)).credits).toBe(53)
+    expect((await account(user)).credits).toBe(TRIAL + 50)
   })
 
   it('apply_payment still credits the recorded transaction after an orphan charge was refused', async () => {
@@ -385,7 +388,7 @@ describe('payments', () => {
     await db.query('select public.attach_gateway($1, $2, $3)', [p.id, 'T-real', 'https://qr.example/real.png'])
     expect(await pay(p.id, 'FAILED', 10800, 'T-orphan')).toBe('pending')
     expect(await pay(p.id, 'PAID', 10800, 'T-real')).toBe('paid')
-    expect((await account(user)).credits).toBe(53)
+    expect((await account(user)).credits).toBe(TRIAL + 50)
   })
 
   it('apply_payment treats PAID on a failed purchase like one on an expired purchase: credited when the amount matches', async () => {
@@ -395,11 +398,11 @@ describe('payments', () => {
     expect(await pay(p.id, 'FAILED')).toBe('failed')
     expect(await pay(p.id, 'PAID')).toBe('paid')
     const acct = await account(user)
-    expect(acct.credits).toBe(53)
+    expect(acct.credits).toBe(TRIAL + 50)
     expect(acct.unlocked_at).not.toBeNull()
     expect((await ledgerRows(user)).filter((r) => r.reason === 'purchase')).toEqual([{ delta: 50, reason: 'purchase' }])
     expect(await pay(p.id, 'PAID')).toBe('paid') // still idempotent
-    expect((await account(user)).credits).toBe(53)
+    expect((await account(user)).credits).toBe(TRIAL + 50)
   })
 
   it('apply_payment marks a PAID with another amount on a failed purchase mismatch', async () => {
@@ -408,7 +411,7 @@ describe('payments', () => {
     const p = await newPurchase(user)
     expect(await pay(p.id, 'FAILED')).toBe('failed')
     expect(await pay(p.id, 'PAID', 1)).toBe('mismatch')
-    expect((await account(user)).credits).toBe(3)
+    expect((await account(user)).credits).toBe(TRIAL)
   })
 
   it('a purchase zeroes an expired balance that was not swept yet, with an expire ledger row, before adding the credits', async () => {
@@ -420,13 +423,13 @@ describe('payments', () => {
     const acct = await account(user)
     expect(acct.credits).toBe(50)
     expect(daysFromNow(acct.credits_expire_at!)).toBeCloseTo(365, 0)
-    expect((await ledgerRows(user)).slice(-2)).toEqual([{ delta: -3, reason: 'expire' }, { delta: 50, reason: 'purchase' }])
+    expect((await ledgerRows(user)).slice(-2)).toEqual([{ delta: -TRIAL, reason: 'expire' }, { delta: 50, reason: 'purchase' }])
   })
 
   it('a purchase adds an empty or still valid balance to nothing extra: no expire row', async () => {
     const empty = await addUser()
     await ensureAccount(empty)
-    await adjust(empty, -3)
+    await adjust(empty, -TRIAL)
     await db.query(`update public.accounts set credits_expire_at = now() - interval '1 day' where user_id = $1`, [empty])
     await pay((await newPurchase(empty)).id)
     expect((await account(empty)).credits).toBe(50)
@@ -435,7 +438,7 @@ describe('payments', () => {
     const valid = await addUser()
     await ensureAccount(valid)
     await pay((await newPurchase(valid)).id, 'PAID', 10800, 'T-valid')
-    expect((await account(valid)).credits).toBe(53)
+    expect((await account(valid)).credits).toBe(TRIAL + 50)
     expect((await ledgerRows(valid)).filter((r) => r.reason === 'expire')).toHaveLength(0)
   })
 
@@ -446,7 +449,7 @@ describe('payments', () => {
     const p = await newPurchase(user)
     await pay(p.id)
     const acct = await account(user)
-    expect(acct.credits).toBe(53)
+    expect(acct.credits).toBe(TRIAL + 50)
     expect(daysFromNow(acct.credits_expire_at!)).toBeCloseTo(365, 0)
   })
 })
@@ -459,7 +462,7 @@ describe('expiry and reaping', () => {
     await ensureAccount(overdue)
     await ensureAccount(fresh)
     await ensureAccount(empty)
-    await adjust(empty, -3)
+    await adjust(empty, -TRIAL)
     await db.query(
       `update public.accounts set credits_expire_at = now() - interval '1 day' where user_id in ($1, $2)`,
       [overdue, empty],
@@ -467,8 +470,8 @@ describe('expiry and reaping', () => {
     const { rows } = await db.query<{ n: number }>('select public.expire_credits() as n')
     expect(one(rows).n).toBe(1)
     expect((await account(overdue)).credits).toBe(0)
-    expect((await account(fresh)).credits).toBe(3)
-    expect((await ledgerRows(overdue)).at(-1)).toEqual({ delta: -3, reason: 'expire' })
+    expect((await account(fresh)).credits).toBe(TRIAL)
+    expect((await ledgerRows(overdue)).at(-1)).toEqual({ delta: -TRIAL, reason: 'expire' })
     expect((await ledgerRows(empty)).filter((r) => r.reason === 'expire')).toHaveLength(0)
     expect(one((await db.query<{ n: number }>('select public.expire_credits() as n')).rows).n).toBe(0)
   })
@@ -486,7 +489,7 @@ describe('expiry and reaping', () => {
     )
     expect(statuses.rows.find((r) => r.id === stale)).toMatchObject({ status: 'refunded', refund_reason: 'reaped' })
     expect(statuses.rows.find((r) => r.id === recent)?.status).toBe('reserved')
-    expect((await account(user)).credits).toBe(2)
+    expect((await account(user)).credits).toBe(TRIAL - 1)
     expect(one((await db.query<{ n: number }>('select public.reap_reserved() as n')).rows).n).toBe(0)
   })
 })

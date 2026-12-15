@@ -122,7 +122,7 @@ export function LoginGate({
           <TextField label="Email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
           {variant === 'new' && (
             <Notice tone="info" icon={<Coins size={16} strokeWidth={2} />}>
-              Akun baru dapat <b>3 kredit gratis saat daftar</b> untuk mencoba CV, surat, dan skor AI.
+              Akun baru dapat <b>20 kredit gratis saat daftar</b> untuk mencoba CV, surat, dan skor AI.
             </Notice>
           )}
           {message && <p role="status" className="text-[13px] text-amber-700">{message}</p>}
