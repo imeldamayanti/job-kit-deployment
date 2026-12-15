@@ -47,7 +47,8 @@ describe('sample applications dump', () => {
 
   it('has four applications with no reply for 14 days or more, and three still going', () => {
     const DAY = 24 * 60 * 60 * 1000
-    const now = Date.now()
+    // Measured from when the dump was made, not from today: every 'applied' row eventually passes 14 days.
+    const now = Date.parse((JSON.parse(text) as { exportedAt: string }).exportedAt)
     const stillApplied = data.applications.filter((app) => app.status === 'applied')
     const silent = stillApplied.filter((app) => now - Date.parse(app.updatedAt) >= 14 * DAY)
     const going = data.applications.filter((app) => ['in-review', 'interview'].includes(app.status)).length + (stillApplied.length - silent.length)
