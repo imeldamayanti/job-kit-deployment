@@ -216,7 +216,9 @@ describe('AccountPage: credit balance and history (mockup S13)', () => {
     const text = await render(signedIn(), credits())
     expect(text).toContain('Saldo kredit')
     expect(text).toContain('42kredit')
-    expect(text).toContain('Hangus pada 19 Nov 2027, 1 tahun sejak pembelian terakhir')
+    // Trial credits expire too, before any purchase, so the line must not speak of a purchase.
+    expect(text).toContain('Hangus pada 19 Nov 2027, 1 tahun sejak kredit terakhir masuk')
+    expect(text).not.toContain('sejak pembelian terakhir')
     expect(text).toContain('Paket 50 kredit, Rp20.000, sudah termasuk semua biaya. 1 CV = 1 kredit, 1 surat = 1 kredit, nilai 10 lowongan = 1 kredit. Kredit tidak bisa diuangkan.')
     expect(text).not.toContain('hari lagi')
   })

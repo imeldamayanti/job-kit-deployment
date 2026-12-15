@@ -337,7 +337,7 @@ describe('ApplicationsPage tambah lamaran', () => {
 
     await submit()
 
-    expect(document.body.textContent).toContain('Link harus diawali http:// atau https://.')
+    expect(document.body.textContent).toContain('Ini bukan alamat web. Tempel link lowongannya, misalnya https://…')
     expect(onAdd).not.toHaveBeenCalled()
   })
 

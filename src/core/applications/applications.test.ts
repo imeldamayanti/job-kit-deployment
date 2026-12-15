@@ -298,9 +298,16 @@ describe('validateManual', () => {
     expect(validateManual({ ...ok, title: '   ', company: '' })).toEqual({ title: 'Isi judul lowongan.', company: 'Isi nama perusahaan.' })
   })
 
-  it('refuses a link that is not http or https', () => {
-    expect(validateManual({ ...ok, url: 'bukan url' })).toEqual({ url: 'Link harus diawali http:// atau https://.' })
-    expect(validateManual({ ...ok, url: 'ftp://example.test/x' })).toEqual({ url: 'Link harus diawali http:// atau https://.' })
+  it('refuses what is not a web address', () => {
+    expect(validateManual({ ...ok, url: 'bukan url' })).toEqual({ url: 'Ini bukan alamat web. Tempel link lowongannya, misalnya https://…' })
+    expect(validateManual({ ...ok, url: 'ftp://example.test/x' })).toEqual({ url: 'Ini bukan alamat web. Tempel link lowongannya, misalnya https://…' })
+  })
+
+  // The detail page takes a bare address; the add form must take the same thing.
+  it('takes a bare address, and the application stores it with https:// in front', () => {
+    expect(validateManual({ ...ok, url: 'kalibrr.com/job/123' })).toEqual({})
+    const { app } = createManualApplication([], { ...ok, url: 'kalibrr.com/job/123' }, NOW, counter())
+    expect(app.job.url).toBe('https://kalibrr.com/job/123')
   })
 })
 

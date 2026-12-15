@@ -116,7 +116,7 @@ export function LetterTab(tab: LetterTabState) {
   const buy = noCredits && credit && <Button onClick={credit.onBuy}>Beli kredit</Button>
   const linkButton = blocked && blocked.link !== 'none' && <Button variant="secondary" onClick={() => onLink(blocked.link)}>{LINK_LABEL[blocked.link]}</Button>
   const pending = letter !== null && (lang !== letter.lang || tone !== letter.tone)
-  const hint = pending ? 'Dipakai saat Buat ulang.' : letter === null && langAuto ? 'Bahasa dipilih dari teks lowongan.' : null
+  const hint = pending ? 'Dipakai saat Buat ulang.' : letter === null && langAuto ? 'Surat dibuat dalam bahasa Inggris. Pilih Indonesia bila lowongannya berbahasa Indonesia.' : null
 
   const notices = (
     <>

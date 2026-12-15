@@ -54,7 +54,7 @@ export function CreditSection({ status, now, onBuy, loadLedger }: CreditsProps) 
             </span>
             {expires !== '' && (
               <span className="flex flex-wrap items-center gap-2">
-                {`Hangus pada ${expires}, 1 tahun sejak pembelian terakhir`}
+                {`Hangus pada ${expires}, 1 tahun sejak kredit terakhir masuk`}
                 {warn && (
                   <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-bold leading-none text-amber-700">
                     {daysLeft > 0 ? `${daysLeft} hari lagi` : 'Sudah lewat'}

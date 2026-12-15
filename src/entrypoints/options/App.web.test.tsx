@@ -108,6 +108,14 @@ describe('web build, signed in', () => {
     expect(document.querySelectorAll('main a[href="/pasang"]').length).toBe(1)
   })
 
+  // The web build fetches nothing by itself: Lowongan points to Impor, and says nothing about a fetch that never ran.
+  it('with no jobs, points to Impor and has no "Belum pernah diperbarui"', async () => {
+    await seedFeed([], false)
+    await render('#jobs')
+    expect(text()).toContain('Tekan Impor untuk memasukkan file lowongan JSON')
+    expect(text()).not.toContain('Belum pernah diperbarui')
+  })
+
   it('has no Segarkan, no Atur, and no key card on Lowongan', async () => {
     await render('#jobs')
     for (const label of ['Segarkan', 'Atur', 'Atur Lowongan']) expect(buttons(label), label).toHaveLength(0)

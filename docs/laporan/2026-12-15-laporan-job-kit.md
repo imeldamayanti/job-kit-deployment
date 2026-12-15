@@ -362,3 +362,57 @@ Semua tersimpan otomatis, tidak ada tombol simpan.
 | Hasil AI ditolak karena "tidak ada di Profile-mu" | Lengkapi profil (pengalaman, skill), lalu coba lagi. Kredit dikembalikan kalau hasil ditolak |
 | Tampilan aneh setelah update | Refresh halaman (Ctrl+R / Cmd+R) |
 | Masalah lain | Hubungi lewat halaman **Kontak** atau **Masukan** di situs |
+
+## 5. Uji semua halaman dengan akun kedua (15 Des 2026)
+
+Diuji di `https://jobkit-id.pages.dev/app/` dengan akun `imeldamayantisipit@gmail.com` (akun baru, Chrome). Sebelum uji, satu agen meninjau kode semua halaman (Profile, Lowongan, Lamaran, Data, Akun) dan menemukan 14 calon bug; yang terbukti diperbaiki dulu dengan tes yang merah sebelum perbaikan.
+
+### 5.1 Hasil uji langsung
+
+| Halaman | Yang dicoba | Hasil |
+|---|---|---|
+| Masuk | Daftar dengan Gmail baru, kode OTP | Masuk, saldo **20 kredit** percobaan, baris `trial_grants` tercatat |
+| Profile | Isi Personal Info, satu pengalaman kerja (3 butir), Preferensi kerja (role, lokasi) | Tersimpan otomatis, tersinkron ke `user_docs` (profile v4) |
+| Profile | Tombol hapus entri | Kini minta konfirmasi "Hapus …?" dengan Batal / Ya, hapus |
+| Navigasi | Pindah tab, Back browser, reload | Alamat ikut berubah (`#experience`, `#jobs`, `#account`); Back dan reload kembali ke halaman yang sama |
+| Lowongan | Impor file JSON berisi 3 lowongan + 1 tanpa link | 3 masuk Rekomendasi, 1 dilewati dengan pesan jelas |
+| Lowongan | Nilai dengan AI | 3 lowongan diberi skor (58, 42, 35) dalam ±15 detik, **20 → 19 kredit** |
+| Lamaran | Siapkan lamaran → Buat CV | CV jadi ±20 detik, cakupan requirement 5 dari 8, yang tidak dimiliki tidak ditambal, **19 → 18** |
+| Lamaran | Buat surat | Surat 146 kata, nama penutup dari profil, **18 → 17** |
+| Lamaran | Tambah lamaran manual, ubah status ke Dilamar, hapus | Berhasil; teks konfirmasi hapus untuk lamaran manual sudah benar |
+| Data | Buka halaman | Export, Import, Hapus semua tampil (unduhan tidak dicoba) |
+| Akun | Saldo, riwayat, Keluar | Riwayat: +20 percobaan, tiga kali −1; Keluar langsung ke kartu masuk |
+
+Cek Supabase setelah uji: `accounts.credits = 17`, `credit_ledger` = trial +20 dan tiga `generate` −1, `generations` = score, cv, letter semuanya `done` (model deepseek-v4.1-flash, total biaya ±US$0,0034), lima dokumen tersinkron. Akun uji lalu dikeluarkan dari kuota (`in_quota = false`), jadi kuota terpakai kembali **0 dari 20**.
+
+### 5.2 Bug yang ditemukan dan diperbaiki
+
+| # | Bug | Akibat bagi pengguna | Perbaikan |
+|---|---|---|---|
+| 1 | Lowongan hasil Impor tidak tampil di web | Impor tampak gagal; halaman tetap "Lowongan belum dinyalakan" | Di web, Lowongan tidak menunggu sumber dinyalakan |
+| 2 | Keluar / Hapus akun | Saldo dan riwayat akun lama masih tampil sampai reload | Langsung ke kartu masuk |
+| 3 | Alamat halaman tidak ikut berubah | Back keluar dari app, reload selalu ke Profile | Hash ikut halaman; Back/Forward berfungsi |
+| 4 | Edit terakhir bisa hilang | Menutup tab dalam 1,5 detik setelah mengetik membuat edit tidak terkirim | Dikirim segera saat tab disembunyikan, ditutup, atau internet kembali |
+| 5 | Link lamaran tanpa `https://` | "Buka lowongan" rusak; form tambah menolak `kalibrr.com/...` | Alamat tanpa skema diberi `https://`; teks yang bukan alamat web diberi tahu |
+| 6 | Hapus entri Profile tanpa konfirmasi | Salah klik menghapus pengalaman di semua perangkat | Konfirmasi dulu |
+| 7 | Nilai dengan AI saat offline | Tombol diam tanpa pesan | Pesan "Tidak terhubung ke internet atau server" |
+| 8 | Hapus lamaran gagal | Tombol macet nonaktif | Pesan "Lamaran belum terhapus. Coba lagi." |
+| 9 | Saldo macet "Memeriksa saldo kredit…" | Tombol AI mati sampai reload | Saldo dibaca ulang saat halaman kembali terlihat |
+| 10 | Petunjuk bahasa surat | Layar bilang "Bahasa dipilih dari teks lowongan", padahal default bahasa Inggris | "Surat dibuat dalam bahasa Inggris. Pilih Indonesia bila lowongannya berbahasa Indonesia." |
+| 11 | Masa berlaku kredit | "1 tahun sejak pembelian terakhir" padahal belum pernah beli | "1 tahun sejak kredit terakhir masuk" |
+| 12 | Teks web yang mengandaikan extension | "Belum pernah diperbarui", "setelah extension mengambilnya", subjudul Akun "Opsional", Lamaran kosong | Diganti teks yang menunjuk ke Impor / Tambah lamaran |
+
+Semua tes: **2409 lulus**, 0 gagal, typecheck bersih. Dideploy ke `jobkit-id.pages.dev` (bundle `index-C2Qbyjo4.js`).
+
+### 5.3 Perlu keputusan PIC
+
+- **CV dan surat default bahasa Inggris.** Disengaja di kode (`CV_LANG = 'en'`, commit 97ffb37). Uji dengan profil dan lowongan berbahasa Indonesia menghasilkan CV dan surat bahasa Inggris. Surat bisa diganti ke Indonesia dengan satu klik; CV tidak punya pilihan bahasa. Untuk pengguna Indonesia yang melamar lowongan lokal, ini kemungkinan besar mengejutkan.
+- **Lowongan hasil Impor berlabel "JobStreet".** File impor tanpa `source` dicatat sebagai JobStreet; tampil "PT Contoh Dagang · JobStreet" padahal bukan dari JobStreet.
+- **Pesan sukses Impor berwarna oranye** seperti peringatan.
+
+### 5.4 Belum diuji / masih terbuka
+
+- Unduh CV PDF dan Export JSON (mengunduh berkas, tidak dijalankan dalam uji ini).
+- Safari lama: pembaca PDF dan unduhan (dugaan dari tinjauan kode, belum dicoba di Safari).
+- Refresh token bersamaan di dua tab (dugaan).
+- Dari audit keamanan: M1 (balapan guard paralel), M3 (penyimpanan bisa dipenuhi), L1 (spam insert anonim) masih terbuka.

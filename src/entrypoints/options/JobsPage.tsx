@@ -240,7 +240,9 @@ export function JobsPage({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <span className="mr-1 text-[13px] text-text-secondary">{formatUpdated(data.state.lastRunAt, data.state.newJobs || countNew(data.feed, ''))}</span>
+        {(capabilities.extension || data.state.lastRunAt !== '') && (
+          <span className="mr-1 text-[13px] text-text-secondary">{formatUpdated(data.state.lastRunAt, data.state.newJobs || countNew(data.feed, ''))}</span>
+        )}
         <input ref={fileInput} type="file" accept=".json,application/json" className="hidden" aria-label="Berkas lowongan JSON" onChange={(event) => void importFile(event)} />
         <Button variant="secondary" disabled={signedOut} onClick={() => fileInput.current?.click()}>
           <Upload size={16} strokeWidth={2} aria-hidden="true" />
@@ -323,7 +325,7 @@ export function JobsPage({
           title={onRecommended ? 'Belum ada lowongan baru hari ini' : filter.status === 'hidden' ? 'Tidak ada lowongan yang disembunyikan' : 'Belum ada lowongan tersimpan'}
           body={
             onRecommended
-              ? capabilities.extension ? 'Pengambilan berikutnya mengikuti jam di Atur Lowongan, atau tekan Segarkan.' : 'Lowongan baru muncul di sini setelah extension mengambilnya.'
+              ? capabilities.extension ? 'Pengambilan berikutnya mengikuti jam di Atur Lowongan, atau tekan Segarkan.' : 'Tekan Impor untuk memasukkan file lowongan JSON, atau pasang extension agar lowongan diambil otomatis.'
               : 'Tekan Simpan pada lowongan yang menarik, nanti muncul di sini.'
           }
         />

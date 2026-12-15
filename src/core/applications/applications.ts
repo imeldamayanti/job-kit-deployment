@@ -56,7 +56,7 @@ export function validateManual(input: ManualInput): ManualErrors {
   const errors: ManualErrors = {}
   if (input.title.trim() === '') errors.title = 'Isi judul lowongan.'
   if (input.company.trim() === '') errors.company = 'Isi nama perusahaan.'
-  if (input.url.trim() !== '' && !isWebUrl(input.url.trim())) errors.url = 'Link harus diawali http:// atau https://.'
+  if (input.url.trim() !== '' && toWebUrl(input.url) === null) errors.url = 'Ini bukan alamat web. Tempel link lowongannya, misalnya https://…'
   return errors
 }
 
@@ -159,7 +159,7 @@ export const noteDownload = (app: Application, now: Date): Application => withEv
 
 // One application per posting here too: a link that an application already has returns that one.
 export function createManualApplication(apps: Application[], input: ManualInput, now: Date, newId: () => string): CreateResult {
-  const url = input.url.trim()
+  const url = toWebUrl(input.url) ?? input.url.trim()
   const key = linkKey(url)
   const existing = key === '' ? undefined : apps.find((app) => linkKey(app.job.url) === key)
   if (existing) return { apps, app: existing, created: false }

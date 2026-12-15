@@ -59,9 +59,11 @@ describe('LetterTab: before there is a letter', () => {
     expect(tab.onTone).toHaveBeenCalledWith('casual')
   })
 
-  it('says the language was read from the posting', async () => {
-    expect(await render(state('empty'))).toContain('Bahasa dipilih dari teks lowongan.')
-    expect(await render(state('english'))).not.toContain('Bahasa dipilih dari teks lowongan.')
+  it('says the letter is in English unless Indonesia is picked', async () => {
+    // The letter is in English unless the person picks Indonesia, so the hint must not promise a language read from the posting.
+    expect(await render(state('empty'))).toContain('Surat dibuat dalam bahasa Inggris. Pilih Indonesia bila lowongannya berbahasa Indonesia.')
+    expect(await render(state('empty'))).not.toContain('Bahasa dipilih dari teks lowongan.')
+    expect(await render(state('english'))).not.toContain('Surat dibuat dalam bahasa Inggris.')
   })
 
   it('shows the creating card while busy', async () => {
