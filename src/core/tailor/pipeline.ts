@@ -51,6 +51,10 @@ export async function askForDocument(
 // What the AI left empty is filled from the Profile as written (T45), and the server does not charge for it (spec §6).
 export const usesFallback = (output: TailorOutput): boolean => output.experience.length === 0 || output.experience.some((e) => e.bullets.every((b) => b.trim() === ''))
 
+// The server refunds only when the AI wrote no bullet at all. One blank experience among written ones (an empty description,
+// or one sent on purpose to get a free CV) still leaves a CV the AI wrote, so it keeps the charge.
+export const nothingWritten = (output: TailorOutput): boolean => output.experience.every((e) => e.bullets.every((b) => b.trim() === ''))
+
 // The server answered and took the credit (it does not for a fallback answer), and then the check on this device turned the
 // answer down. Nothing is refunded from here, so the message says so plainly instead of promising it back.
 export const CHARGED_NOTE = '1 kredit sudah terpakai.'

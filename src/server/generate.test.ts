@@ -184,6 +184,23 @@ describe('cv', () => {
     expect(deps.settles[0]?.slice(0, 3)).toEqual(['gen-1', false, 'fallback'])
   })
 
+  // Security audit H1: a blank extra experience must not turn a written CV into a free one.
+  it('keeps the charge when the AI wrote bullets for one experience and left another blank', async () => {
+    const twoJobs = {
+      ...payload,
+      experience: [...payload.experience, { id: 'exp-2', title: 'Intern', company: '{C2}', description: '' }],
+    }
+    const partial = JSON.stringify({
+      ...JSON.parse(goodCv),
+      experience: [...JSON.parse(goodCv).experience, { sourceId: 'exp-2', bullets: [] }],
+    })
+    const deps = fakes({ replies: [partial] })
+    const { status, body } = await run({ ...cvBody, payload: twoJobs }, deps)
+    expect(status).toBe(200)
+    expect(body).toEqual({ ok: true, kind: 'cv', text: partial, fallback: false, credits: 9, usage })
+    expect(deps.settles[0]?.slice(0, 3)).toEqual(['gen-1', true, null])
+  })
+
   it('treats an experience whose bullets are all blank as a fallback too', async () => {
     const blank = JSON.stringify({ ...JSON.parse(goodCv), experience: [{ sourceId: 'exp-1', bullets: ['', ' '] }] })
     const deps = fakes({ replies: [blank] })

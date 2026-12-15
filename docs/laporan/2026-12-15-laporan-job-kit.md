@@ -131,7 +131,7 @@ Log lengkap error dan perbaikan selama deploy (30 baris) ada di [docs/deploy/202
 
 | Jenis | Hasil |
 |---|---|
-| Unit, komponen, dan DB (vitest, PGlite) | 173 file: **2390 lolos**, 0 gagal, 7 dilewati (setelah perbaikan 2.2) |
+| Unit, komponen, dan DB (vitest, PGlite) | 173 file: **2391 lolos**, 0 gagal, 7 dilewati (setelah perbaikan 2.2 dan H1) |
 | Typecheck (`npm run typecheck`) | Bersih |
 | Situs publik | 57/57 lolos |
 | Uji live di production | Semua berjalan: login kode email, simpan profil, generate skor + potong kredit, modal Beli kredit "segera hadir" |
@@ -221,6 +221,11 @@ Dari review kode, yang juga terbukti aman:
   - *fallback* hanya berlaku bila **semua** pengalaman kosong.
 
   Waktu: ±30 menit, ditambah deploy ulang `generate`.
+- **Status: sudah diperbaiki (15 Des 2026).**
+  - Server sekarang hanya mengembalikan kredit bila AI tidak menulis satu poin pun (`nothingWritten` di `src/core/tailor/pipeline.ts`).
+  - CV yang sebagian kosong tetap terpotong 1 kredit; bagian yang kosong tetap diisi dari profil.
+  - Test baru ada di `src/server/generate.test.ts`.
+  - `generate` sudah di-deploy ulang ke production.
 
 #### M1 — Sedang: request paralel melewati batas per jam
 
@@ -255,7 +260,7 @@ Dari review kode, yang juga terbukti aman:
 **Urutan perbaikan yang disarankan:**
 
 1. **Sebelum posting Threads:**
-   - H1 (±30 menit);
+   - H1 (selesai);
    - CAPTCHA dari M2 (±20 menit; kunci Turnstile kamu buat sendiri di Cloudflare).
 2. **Minggu ini:** M1 dan M3.
 3. **Nanti:** L1 dan L3.
