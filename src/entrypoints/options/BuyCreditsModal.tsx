@@ -70,7 +70,9 @@ const Over = ({ icon, children }: { icon: React.ReactNode; children: React.React
 // Buying credits with a QRIS code (mockup §10 S12). The modal opens a code at once (the server returns the pending one when there
 // is one, so opening it again shows the same QR) and checks the payment every few seconds while it is open. Closing it never cancels
 // the purchase: the credits arrive whenever the payment does. `onPaid` runs once the payment is seen, after the balance was read again.
-export function BuyCreditsModal({ onClose, onPaid }: { onClose: () => void; onPaid: () => void }) {
+// `soon`: payments are not open yet (PAYMENTS_OPEN), so the modal shows the package and says buying opens soon, and asks the
+// server for nothing.
+export function BuyCreditsModal({ onClose, onPaid, soon = false }: { onClose: () => void; onPaid: () => void; soon?: boolean }) {
   const [flow, setFlow] = useState<FlowState>({ step: 'creating' })
   const [busy, setBusy] = useState(false)
   const [now, setNow] = useState(() => new Date())
@@ -151,13 +153,13 @@ export function BuyCreditsModal({ onClose, onPaid }: { onClose: () => void; onPa
     alive.current = true
     const opener = document.activeElement as HTMLElement | null
     dialogRef.current?.focus()
-    void makeCode()
+    if (!soon) void makeCode()
     return () => {
       alive.current = false
       asking.current = false
       if (opener?.isConnected) opener.focus()
     }
-  }, [makeCode])
+  }, [makeCode, soon])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -242,7 +244,19 @@ export function BuyCreditsModal({ onClose, onPaid }: { onClose: () => void; onPa
 
   let body: React.ReactNode
   let foot: React.ReactNode = <Button variant="secondary" onClick={onClose}>Tutup</Button>
-  if (flow.step === 'paid') {
+  if (soon) {
+    body = (
+      <>
+        <Package />
+        <div role="status" className="flex items-start gap-2 rounded-lg bg-accent-wash px-3 py-2.5 text-[13px] text-text-primary">
+          <Timer size={16} strokeWidth={2} aria-hidden="true" className="mt-0.5 shrink-0" />
+          <span>
+            <b>Pembelian kredit segera hadir.</b> Pembayaran QRIS sedang kami siapkan. Belum ada yang ditagih.
+          </span>
+        </div>
+      </>
+    )
+  } else if (flow.step === 'paid') {
     body = (
       <>
         <div className="flex flex-col items-center gap-1.5 py-1 text-center">

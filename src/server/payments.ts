@@ -62,7 +62,7 @@ export async function handleCreatePayment(
 
 const callbackResult = (status: number, success: boolean, message?: string) => ({ status, body: { success, ...(message && { message }) } })
 
-// "10800.00" and "10800" are whole rupiah; anything with a fraction is refused.
+// "20000.00" and "20000" are whole rupiah; anything with a fraction is refused.
 const WHOLE_RUPIAH = /^\d+(\.0+)?$/
 
 export async function handleCallback(input: { rawBody: string }, deps: CallbackDeps): Promise<{ status: number; body: { success: boolean; message?: string } }> {

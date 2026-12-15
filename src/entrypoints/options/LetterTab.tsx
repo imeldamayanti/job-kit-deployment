@@ -4,6 +4,7 @@ import { wordCount } from '../../core/letters/edit'
 import { LANG_LABEL, TONE_LABEL, TONES, type Lang, type Tone } from '../../core/letters/language'
 import type { LetterView } from '../../core/letters/view'
 import { overwritesEdits } from '../../core/tailor/edit'
+import { capabilities } from '../../platform/capabilities'
 import { Button } from '../../ui/primitives/Button'
 import { FilterChip } from '../../ui/primitives/FilterChip'
 import { TextArea } from '../../ui/primitives/TextArea'
@@ -115,7 +116,7 @@ export function LetterTab(tab: LetterTabState) {
   const buy = noCredits && credit && <Button onClick={credit.onBuy}>Beli kredit</Button>
   const linkButton = blocked && blocked.link !== 'none' && <Button variant="secondary" onClick={() => onLink(blocked.link)}>{LINK_LABEL[blocked.link]}</Button>
   const pending = letter !== null && (lang !== letter.lang || tone !== letter.tone)
-  const hint = pending ? 'Dipakai saat Buat ulang.' : letter === null && langAuto ? 'Bahasa dipilih dari teks lowongan.' : null
+  const hint = pending ? 'Dipakai saat Buat ulang.' : letter === null && langAuto ? 'Surat dibuat dalam bahasa Inggris. Pilih Indonesia bila lowongannya berbahasa Indonesia.' : null
 
   const notices = (
     <>
@@ -280,10 +281,15 @@ export function LetterTab(tab: LetterTabState) {
       </div>
 
       <Alert tone="info" role="note">
-        <p>
-          Saat Buka &amp; isi, surat ini mengisi field <b>Cover letter</b> / <b>Surat lamaran</b> di form bila ada, dan muncul sebagai satu baris di panel yang bisa
-          dimatikan. Field unggah file tidak disentuh.
-        </p>
+        {capabilities.extension ? (
+          <p>
+            Saat Buka &amp; isi, surat ini mengisi field <b>Cover letter</b> / <b>Surat lamaran</b> di form bila ada, dan muncul sebagai satu baris di panel yang bisa
+            dimatikan. Field unggah file tidak disentuh.
+          </p>
+        ) : (
+          // The website has no extension to fill the form.
+          <p>Salin surat ini lalu tempel di form lamaran di halaman lowongan.</p>
+        )}
       </Alert>
     </div>
   )

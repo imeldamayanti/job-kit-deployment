@@ -4,12 +4,13 @@ import type { Application, ApplicationData, CoverLetter, TailoredCv } from '../c
 import type { SaveOutcome } from '../core/profile/autosave'
 import { isQuotaError } from '../core/profile/storage-errors'
 import { initialDocumentUsage, type DocumentUsage } from '../core/tailor/limits'
+import { defineListDoc } from './docs'
 
 // Three keys, apart from the profile and the feed: the list of applications stays small because the
-// bodies of CVs and letters live in their own keys (RFC §3.3c).
-const applicationsItem = storage.defineItem<Application[]>('local:applications', { fallback: [] })
-const cvsItem = storage.defineItem<TailoredCv[]>('local:tailoredCvs', { fallback: [] })
-const lettersItem = storage.defineItem<CoverLetter[]>('local:coverLetters', { fallback: [] })
+// bodies of CVs and letters live in their own keys (RFC §3.3c). Each is a user_docs row while signed in.
+const applicationsItem = defineListDoc<Application>('applications', 'local:applications')
+const cvsItem = defineListDoc<TailoredCv>('tailoredCvs', 'local:tailoredCvs')
+const lettersItem = defineListDoc<CoverLetter>('coverLetters', 'local:coverLetters')
 // Documents (CV and letter) the AI wrote today, for the daily limit (FR-46). Not part of Export: it is a counter, not data.
 const usageItem = storage.defineItem<DocumentUsage>('local:aiUsage', { fallback: initialDocumentUsage() })
 

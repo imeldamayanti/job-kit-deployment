@@ -4,7 +4,8 @@
 create schema if not exists auth;
 
 create table if not exists auth.users (
-  id uuid primary key
+  id uuid primary key,
+  email text
 );
 
 -- Same contract as Supabase: the signed-in user comes from the request's JWT claims.

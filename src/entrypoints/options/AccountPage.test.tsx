@@ -5,6 +5,9 @@ import type { AccountStatus } from '../../core/account/access'
 import type { LedgerEntry } from '../../platform/account'
 import { AccountPage, type AccountApi, type CreditsProps, type TelemetryApi } from './AccountPage'
 
+const caps = vi.hoisted(() => ({ extension: true }))
+vi.mock('../../platform/capabilities', () => ({ capabilities: caps }))
+
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let container: HTMLElement | null = null
@@ -19,13 +22,10 @@ const telemetry = (change: Partial<TelemetryApi> = {}): TelemetryApi => ({
 })
 
 const api = (change: Partial<AccountApi> = {}): AccountApi => ({
-  load: vi.fn().mockResolvedValue({ configured: true, email: null, unlocked: false, lastSyncAt: null }),
+  load: vi.fn().mockResolvedValue({ configured: true, email: null }),
   allow: vi.fn().mockResolvedValue(true),
   startLogin: vi.fn().mockResolvedValue({ ok: true }),
   finishLogin: vi.fn().mockResolvedValue({ ok: true }),
-  unlock: vi.fn().mockResolvedValue({ ok: true, created: true }),
-  sync: vi.fn().mockResolvedValue({ outcomes: { profile: 'pushed', applications: 'same', cvs: 'same', letters: 'same' } }),
-  lock: vi.fn().mockResolvedValue(undefined),
   signOut: vi.fn().mockResolvedValue(undefined),
   deleteAccount: vi.fn().mockResolvedValue({ ok: true }),
   telemetry: telemetry(),
@@ -52,20 +52,21 @@ const type = (el: HTMLInputElement, value: string) =>
 afterEach(() => {
   container?.remove()
   container = null
+  caps.extension = true
 })
 
 describe('AccountPage', () => {
   it('says sync is not available when no server is set up, and offers nothing to sign in to', async () => {
-    const text = await render(api({ load: vi.fn().mockResolvedValue({ configured: false, email: null, unlocked: false, lastSyncAt: null }) }))
+    const text = await render(api({ load: vi.fn().mockResolvedValue({ configured: false, email: null }) }))
     expect(text).toContain('Sinkron belum tersedia di versi ini')
     expect(button('Kirim kode')).toBeUndefined()
   })
 
-  it('says what sync does and does not do before asking for an email', async () => {
+  it('says where the data goes before asking for an email, with no sync password', async () => {
     const text = await render(api())
-    expect(text).toContain('Opsional')
-    expect(text).toContain('dienkripsi di browser ini')
-    expect(text).toContain('tidak bisa dipulihkan')
+    expect(text).toContain('tersimpan di akunmu')
+    expect(text.toLowerCase()).not.toContain('kata sandi sinkron')
+    expect(text).not.toContain('dienkripsi')
   })
 
   it('asks Chrome for the server host first, then sends the code, then moves to the code step', async () => {
@@ -99,56 +100,29 @@ describe('AccountPage', () => {
     expect(field('Kode dari email')).toBeTruthy()
   })
 
-  it('signed in but locked: asks for the sync password, and keeps the button off until the warning is accepted', async () => {
-    const a = api({ load: vi.fn().mockResolvedValue({ configured: true, email: 'a@b.co', unlocked: false, lastSyncAt: null }) })
-    await render(a)
-    await type(field('Kata sandi sinkron'), 'rahasia123')
-    expect(button('Buka sinkron')?.disabled).toBe(true)
-    await click(document.querySelector('input[type="checkbox"]') as HTMLInputElement)
-    expect(button('Buka sinkron')?.disabled).toBe(false)
-    await click(button('Buka sinkron'))
-    expect(a.unlock).toHaveBeenCalledWith('rahasia123')
+  const signedInInfo = { configured: true, email: 'a@b.co' }
+
+  it('signed in: says the data is in the account and the same on web and extension, with no sync password and no manual sync', async () => {
+    const text = await render(api({ load: vi.fn().mockResolvedValue(signedInInfo) }))
+    expect(text).toContain('Masuk sebagai a@b.co. Data tersimpan di akunmu dan sama di web dan extension.')
+    expect(document.querySelector('b')?.textContent).toBe('a@b.co')
+    expect(text.toLowerCase()).not.toContain('kata sandi sinkron')
+    expect(button('Sinkronkan sekarang')).toBeUndefined()
+    expect(button('Kunci')).toBeUndefined()
+    expect(document.querySelector('input[type="password"]')).toBeNull()
   })
 
-  it('a wrong sync password shows the reason and the warning that it cannot be reset', async () => {
-    const a = api({ load: vi.fn().mockResolvedValue({ configured: true, email: 'a@b.co', unlocked: false, lastSyncAt: null }), unlock: vi.fn().mockResolvedValue({ ok: false, reason: 'wrong-password' }) })
+  it('signs out with Keluar', async () => {
+    const load = vi.fn().mockResolvedValueOnce(signedInInfo).mockResolvedValue({ configured: true, email: null })
+    const a = api({ load })
     await render(a)
-    await type(field('Kata sandi sinkron'), 'salah-sekali')
-    await click(document.querySelector('input[type="checkbox"]') as HTMLInputElement)
-    await click(button('Buka sinkron'))
-    expect(container!.textContent).toContain('Kata sandi sinkron salah')
-  })
-
-  const unlocked = { configured: true, email: 'a@b.co', unlocked: true, lastSyncAt: '2026-10-18T10:00:00.000Z' }
-
-  it('syncs and says what moved', async () => {
-    const a = api({ load: vi.fn().mockResolvedValue(unlocked) })
-    await render(a)
-    await click(button('Sinkronkan sekarang'))
-    expect(container!.textContent).toContain('Terkirim: Profile.')
-  })
-
-  it('asks before overwriting this device, and only overwrites after Timpa', async () => {
-    const sync = vi.fn().mockResolvedValueOnce({ outcomes: { profile: 'needs-confirm' } }).mockResolvedValueOnce({ outcomes: { profile: 'pulled' } })
-    await render(api({ load: vi.fn().mockResolvedValue(unlocked), sync }))
-    await click(button('Sinkronkan sekarang'))
-    expect(container!.textContent).toContain('akan menimpa data di perangkat ini')
-    expect(container!.textContent).toContain('Profile')
-    await click(button('Timpa'))
-    expect(sync).toHaveBeenLastCalledWith({ confirmOverwrite: true })
-  })
-
-  it('locks, and signs out of this device', async () => {
-    const a = api({ load: vi.fn().mockResolvedValue(unlocked) })
-    await render(a)
-    await click(button('Kunci'))
-    expect(a.lock).toHaveBeenCalled()
-    await click(button('Keluar dari perangkat ini'))
+    await click(button('Keluar'))
     expect(a.signOut).toHaveBeenCalled()
+    expect(button('Kirim kode')).toBeTruthy()
   })
 
   it('deletes the account only after typing HAPUS, and says what stays', async () => {
-    const a = api({ load: vi.fn().mockResolvedValue(unlocked) })
+    const a = api({ load: vi.fn().mockResolvedValue(signedInInfo) })
     await render(a)
     await click(button('Hapus akun'))
     expect(container!.textContent).toContain('Data di browser ini tidak ikut terhapus')
@@ -164,8 +138,16 @@ describe('AccountPage', () => {
     expect(container!.textContent).not.toContain('Semua data online')
   })
 
+  it('on the web, says the copy in this browser is deleted too', async () => {
+    caps.extension = false
+    await render(api({ load: vi.fn().mockResolvedValue(signedInInfo) }))
+    await click(button('Hapus akun'))
+    expect(container!.textContent).toContain('Data di browser ini juga ikut dihapus.')
+    expect(container!.textContent).not.toContain('tidak ikut terhapus')
+  })
+
   it('does not say the account is gone when the server refused', async () => {
-    const a = api({ load: vi.fn().mockResolvedValue(unlocked), deleteAccount: vi.fn().mockResolvedValue({ ok: false, reason: 'server' }) })
+    const a = api({ load: vi.fn().mockResolvedValue(signedInInfo), deleteAccount: vi.fn().mockResolvedValue({ ok: false, reason: 'server' }) })
     await render(a)
     await click(button('Hapus akun'))
     await type(field('Ketik HAPUS untuk melanjutkan'), 'HAPUS')
@@ -199,14 +181,14 @@ describe('AccountPage', () => {
   })
 
   it('telemetry: is not offered when there is no server', async () => {
-    const text = await render(api({ telemetry: telemetry({ available: () => false }), load: vi.fn().mockResolvedValue({ configured: false, email: null, unlocked: false, lastSyncAt: null }) }))
+    const text = await render(api({ telemetry: telemetry({ available: () => false }), load: vi.fn().mockResolvedValue({ configured: false, email: null }) }))
     expect(text).not.toContain('Bantu perbaiki job-kit')
   })
 })
 
 describe('AccountPage: credit balance and history (mockup S13)', () => {
   const NOW = new Date('2026-11-19T10:00:00.000Z')
-  const signedIn = () => api({ load: vi.fn().mockResolvedValue({ configured: true, email: 'nama@example.test', unlocked: true, lastSyncAt: null }) })
+  const signedIn = () => api({ load: vi.fn().mockResolvedValue({ configured: true, email: 'nama@example.test' }) })
   const status = (change: Partial<AccountStatus> = {}): AccountStatus => ({ credits: 42, paid: true, trialGranted: true, expiresAt: '2027-11-19T10:00:00.000Z', checkedAt: NOW.toISOString(), ...change })
   const entry = (reason: string, delta: number, at = '2026-11-19T08:00:00.000Z'): LedgerEntry => ({ at, delta, reason })
   const credits = (change: Partial<CreditsProps> = {}): CreditsProps => ({
@@ -234,8 +216,10 @@ describe('AccountPage: credit balance and history (mockup S13)', () => {
     const text = await render(signedIn(), credits())
     expect(text).toContain('Saldo kredit')
     expect(text).toContain('42kredit')
-    expect(text).toContain('Hangus pada 19 Nov 2027, 1 tahun sejak pembelian terakhir')
-    expect(text).toContain('Paket 50 kredit, Rp10.800, sudah termasuk semua biaya. 1 CV = 1 kredit, 1 surat = 1 kredit, nilai 10 lowongan = 1 kredit. Kredit tidak bisa diuangkan.')
+    // Trial credits expire too, before any purchase, so the line must not speak of a purchase.
+    expect(text).toContain('Hangus pada 19 Nov 2027, 1 tahun sejak kredit terakhir masuk')
+    expect(text).not.toContain('sejak pembelian terakhir')
+    expect(text).toContain('Paket 50 kredit, Rp20.000, sudah termasuk semua biaya. 1 CV = 1 kredit, 1 surat = 1 kredit, nilai 10 lowongan = 1 kredit. Kredit tidak bisa diuangkan.')
     expect(text).not.toContain('hari lagi')
   })
 
@@ -280,7 +264,7 @@ describe('AccountPage: credit balance and history (mockup S13)', () => {
     expect(lines[2]).toContain('+1')
     expect(lines[3]).toContain('18 Des 2025')
     expect(lines[3]).toContain('Pembelian')
-    expect(lines[3]).toContain('Paket 50 kredit · Rp10.800')
+    expect(lines[3]).toContain('Paket 50 kredit · Rp20.000')
     expect(lines[3]).toContain('+50')
     expect(lines[4]).toContain('Percobaan gratis')
     expect(lines[4]).toContain('+3')

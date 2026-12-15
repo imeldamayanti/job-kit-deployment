@@ -1,7 +1,7 @@
 // @vitest-environment node
 // (happy-dom drops forbidden request headers such as Origin; the Edge runtime does not.)
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { corsHeaders, logFailure, reply, requireNumber } from './http'
+import { corsHeaders, logFailure, parseOrigins, reply, requireNumber } from './http'
 
 const request = (origin: string | null) => new Request('https://f.test/generate', { method: 'OPTIONS', headers: origin === null ? {} : { origin } })
 
@@ -20,6 +20,54 @@ describe('corsHeaders', () => {
     expect(corsHeaders(request('https://evil.test'), 'abc')['Access-Control-Allow-Origin']).toBeUndefined()
     expect(corsHeaders(request(null), 'abc')['Access-Control-Allow-Origin']).toBeUndefined()
     expect(corsHeaders(request('chrome-extension://undefined'), undefined)['Access-Control-Allow-Origin']).toBeUndefined()
+  })
+})
+
+describe('corsHeaders with site origins', () => {
+  const SITE = 'https://jobkit-id.pages.dev'
+
+  it('reflects an origin from the site allow list, exactly as sent', () => {
+    const headers = corsHeaders(request(SITE), 'abc', [SITE])
+    expect(headers['Access-Control-Allow-Origin']).toBe(SITE)
+    expect(headers['Vary']).toBe('Origin')
+  })
+
+  it('still reflects the extension origin when site origins are also set', () => {
+    expect(corsHeaders(request('chrome-extension://abc'), 'abc', [SITE])['Access-Control-Allow-Origin']).toBe('chrome-extension://abc')
+  })
+
+  it('omits Allow-Origin for an origin that is not on the list, a prefix of it, or a subdomain of it', () => {
+    expect(corsHeaders(request('https://evil.test'), 'abc', [SITE])['Access-Control-Allow-Origin']).toBeUndefined()
+    expect(corsHeaders(request('https://jobkit-id.pages.dev.evil.test'), 'abc', [SITE])['Access-Control-Allow-Origin']).toBeUndefined()
+    expect(corsHeaders(request('https://x.jobkit-id.pages.dev'), 'abc', [SITE])['Access-Control-Allow-Origin']).toBeUndefined()
+    expect(corsHeaders(request('http://jobkit-id.pages.dev'), 'abc', [SITE])['Access-Control-Allow-Origin']).toBeUndefined()
+  })
+
+  it('never answers with a wildcard, and defaults to no site origins', () => {
+    expect(corsHeaders(request('https://evil.test'), 'abc', [SITE])['Access-Control-Allow-Origin']).not.toBe('*')
+    expect(corsHeaders(request(SITE), 'abc')['Access-Control-Allow-Origin']).toBeUndefined()
+  })
+})
+
+describe('parseOrigins', () => {
+  it('splits on commas, trims, drops blanks, and keeps only https origins', () => {
+    expect(parseOrigins('https://jobkit-id.pages.dev, https://example.test:8443 ,, ')).toEqual([
+      'https://jobkit-id.pages.dev',
+      'https://example.test:8443',
+    ])
+  })
+
+  it('drops http, paths, wildcards and anything that is not an exact origin', () => {
+    expect(parseOrigins('http://jobkit-id.pages.dev')).toEqual([])
+    expect(parseOrigins('https://jobkit-id.pages.dev/app/')).toEqual([])
+    expect(parseOrigins('*')).toEqual([])
+    expect(parseOrigins('jobkit-id.pages.dev')).toEqual([])
+  })
+
+  it('returns an empty list for an unset or blank value', () => {
+    expect(parseOrigins(undefined)).toEqual([])
+    expect(parseOrigins('')).toEqual([])
+    expect(parseOrigins('  ')).toEqual([])
   })
 })
 

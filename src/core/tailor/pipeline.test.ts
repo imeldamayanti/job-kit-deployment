@@ -180,6 +180,18 @@ describe('tailorCv', () => {
       expect(result.cv.experience[0]?.bullets[0]).toBe('Membangun dashboard pelanggan dengan React dan TypeScript untuk PT Contoh Teknologi.')
     })
 
+    it('asks for the language picked and keeps it on the CV; English sends English and stores nothing', async () => {
+      const { client } = fake(good)
+      const id = remoteWith(good)
+      const result = await tailorCv({ profile: SAMPLE_WEB_DEV, application: application(), client, remote: id.remote, key: '', model: '', now: new Date(AT), newId: () => 'cv-1', lang: 'id' })
+      expect(id.requests[0]?.lang).toBe('id')
+      expect(result.ok && result.cv.lang).toBe('id')
+      const en = remoteWith(good)
+      const english = await runRemote(en.remote, client)
+      expect(en.requests[0]?.lang).toBe('en')
+      expect(english.ok && english.cv).not.toHaveProperty('lang')
+    })
+
     it('still rejects an answer the real Profile does not support', async () => {
       const { client } = fake(good)
       const { remote } = remoteWith({ ...good, skills: ['React', 'Kubernetes'] })

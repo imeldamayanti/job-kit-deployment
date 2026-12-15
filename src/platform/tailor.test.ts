@@ -64,6 +64,12 @@ describe('buildCv', () => {
     expect(await loadDocumentUsage()).toEqual({ date: '2026-10-15', documents: 1 })
   })
 
+  it('stores the language picked on the CV tab', async () => {
+    await seed()
+    await buildCv('app-1', { client: fake(answer).client, now: NOW, lang: 'id' })
+    expect((await loadApplicationData()).cvs[0]?.lang).toBe('id')
+  })
+
   it('returns the tokens so the cost can be noted', async () => {
     await seed()
     const result = await buildCv('app-1', { client: fake(answer).client, now: NOW })

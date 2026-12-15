@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AiError } from '../core/ai/errors'
 import { SCORE_SYSTEM, scorePrompt, type ProfileSummary } from '../core/ai/score'
-import { CV_SYSTEM, cvUserPrompt } from '../core/tailor/prompt'
+import { CV_SYSTEM, cvSystem, cvUserPrompt } from '../core/tailor/prompt'
 import { letterSystem, letterUserPrompt } from '../core/letters/prompt'
 import type { GenerateResponse, ScoreJob } from '../core/generate/protocol'
 import { handleGenerate } from './generate'
@@ -74,6 +74,19 @@ describe('before any credit moves', () => {
     expect(deps.complete).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['budget-free', 'budget', 'Kuota AI untuk kredit percobaan bulan ini sudah habis'],
+    ['refund-limit', 'rate-limit', 'Terlalu banyak percobaan AI yang gagal'],
+  ] as const)('answers the %s guard with the known code %s and its own message, no reserve', async (guard, error, text) => {
+    const deps = fakes({ guard })
+    const { status, body } = await run(cvBody, deps)
+    expect(status).toBe(429)
+    expect(expectFailure(body).error).toBe(error)
+    expect(expectFailure(body).message).toContain(text)
+    expect(deps.db.reserve).not.toHaveBeenCalled()
+    expect(deps.complete).not.toHaveBeenCalled()
+  })
+
   it('refuses an invalid body: 400, no reserve', async () => {
     const deps = fakes()
     for (const bad of [null, 'cv', { kind: 'chat' }, { ...cvBody, payload: { skills: 'React' } }]) {
@@ -113,6 +126,12 @@ describe('before any credit moves', () => {
 })
 
 describe('cv', () => {
+  it('writes the CV in the language the person picked', async () => {
+    const deps = fakes({ replies: [goodCv] })
+    await run({ ...cvBody, lang: 'id' }, deps)
+    expect(deps.calls.prompts[0]?.system).toBe(cvSystem('id'))
+  })
+
   it('reserves one credit, charges on success and returns the model text', async () => {
     const deps = fakes({ replies: [goodCv] })
     const { status, body } = await run(cvBody, deps)
@@ -169,6 +188,23 @@ describe('cv', () => {
     expect(status).toBe(200)
     expect(body).toEqual({ ok: true, kind: 'cv', text: empty, fallback: true, credits: 9, usage })
     expect(deps.settles[0]?.slice(0, 3)).toEqual(['gen-1', false, 'fallback'])
+  })
+
+  // Security audit H1: a blank extra experience must not turn a written CV into a free one.
+  it('keeps the charge when the AI wrote bullets for one experience and left another blank', async () => {
+    const twoJobs = {
+      ...payload,
+      experience: [...payload.experience, { id: 'exp-2', title: 'Intern', company: '{C2}', description: '' }],
+    }
+    const partial = JSON.stringify({
+      ...JSON.parse(goodCv),
+      experience: [...JSON.parse(goodCv).experience, { sourceId: 'exp-2', bullets: [] }],
+    })
+    const deps = fakes({ replies: [partial] })
+    const { status, body } = await run({ ...cvBody, payload: twoJobs }, deps)
+    expect(status).toBe(200)
+    expect(body).toEqual({ ok: true, kind: 'cv', text: partial, fallback: false, credits: 9, usage })
+    expect(deps.settles[0]?.slice(0, 3)).toEqual(['gen-1', true, null])
   })
 
   it('treats an experience whose bullets are all blank as a fallback too', async () => {

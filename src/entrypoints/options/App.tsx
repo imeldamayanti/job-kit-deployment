@@ -1,10 +1,13 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { SIGNED_OUT_APPLICATIONS } from '../../core/applications/preview'
 import { AI_MODE } from '../../core/build'
 import { countNew } from '../../core/feed/schedule'
 import type { SectionId } from '../../core/profile/sections'
 import { addManualApplication, changeApplicationStatus, patchApplication, removeApplication } from '../../platform/applications'
 import { loadAccountStatus, loadLedger } from '../../platform/account'
+import { refreshDocsOnVisible } from '../../platform/docs'
+import { checkFirstSync, type FirstSyncConflict } from '../../platform/docs-session'
+import { capabilities } from '../../platform/capabilities'
 import { openApplication } from '../../platform/open-job'
 import { describeScore, scoreTopWithAi } from '../../platform/remote'
 import { useApplications } from '../../ui/hooks/useApplications'
@@ -20,14 +23,17 @@ import { ApplicationDetailPage } from './ApplicationDetailPage'
 import { ApplicationsPage } from './ApplicationsPage'
 import { Empty } from './EmptyState'
 import { AccountPage } from './AccountPage'
+import { PAYMENTS_OPEN } from '../../core/account/access'
 import { BuyCreditsModal } from './BuyCreditsModal'
 import { accountApi } from '../../platform/sync-api'
 import { DataPage } from './DataPage'
+import { DocNotice } from './DocNotice'
 import { EducationSection } from './EducationSection'
 import { ExperienceSection } from './ExperienceSection'
+import { FirstSyncChoice } from './FirstSyncChoice'
 import { JobSettingsPage } from './JobSettingsPage'
 import { JobsPage } from './JobsPage'
-import { accountRoute, applicationRoute, applicationsRoute, dataRoute, jobsRoute, profileRoute, routeFromHash, routeSubtitle, routeTitle, type PageId, type Route } from './pages'
+import { accountRoute, applicationRoute, applicationsRoute, dataRoute, jobsRoute, profileRoute, hashFromRoute, routeFromHash, routeSubtitle, routeTitle, type PageId, type Route } from './pages'
 import { ProjectsSection } from './ProjectsSection'
 import { PersonalSection } from './PersonalSection'
 import { PreferencesSection } from './PreferencesSection'
@@ -58,20 +64,50 @@ export function App() {
   const buy = useCallback(() => setBuying(true), [])
   // Signed out: the preview. Lowongan and Lamaran show sample data with every action off; the other places ask to sign in.
   const locked = accounts && access.mode === 'locked'
+  // Edits from the web or another device show up when this page comes back into view.
+  useEffect(() => refreshDocsOnVisible(), [])
+  // Signed in (just now, or from before): this device's data and the account's are tied together. Kinds where both hold
+  // data wait for the person's choice, asked full screen. Nothing here holds the page: the check runs in the background.
+  const [firstSync, setFirstSync] = useState<FirstSyncConflict[]>([])
+  const signedInHere = accounts && access.session === 'signed-in'
+  useEffect(() => {
+    if (!signedInHere) return
+    let alive = true
+    void checkFirstSync().then((conflicts) => alive && setFirstSync(conflicts), () => undefined)
+    return () => {
+      alive = false
+    }
+  }, [signedInHere])
   const { profile, update, commit, saveState } = useProfile()
   const feed = useFeedSettings()
   const live = useFeed()
   const { applications, ready: applicationsReady } = useApplications()
   const liveToday = useToday()
-  const [route, setRoute] = useState<Route>(() => routeFromHash(location.hash))
+  // Atur Lowongan (sources, schedule, own AI key) belongs to the extension that fetches the feed: on the website its links lead to Lowongan.
+  const reachable = (next: Route): Route => (capabilities.extension || !next.settings ? next : jobsRoute())
+  const [route, setRoute] = useState<Route>(() => reachable(routeFromHash(location.hash)))
   const [applicationsView, setApplicationsView] = useState<ApplicationsViewId>(
     () => (import.meta.env.DEV ? previewApplicationsFromHash(location.hash)?.view : undefined) ?? 'board',
   )
 
-  const go = (next: Route) => {
+  const go = (target: Route) => {
+    const next = reachable(target)
     setRoute(next)
+    // The address bar follows the page (a history entry each time), so Back, reload and a copied link land here.
+    const hash = hashFromRoute(next)
+    if (location.hash.split('?')[0] !== hash) history.pushState(null, '', hash)
     if (next.page === 'jobs' && !next.settings && !locked) live.markSeen()
   }
+  // Back and Forward (and a hash typed by hand) change the page too.
+  useEffect(() => {
+    const follow = () => setRoute(reachable(routeFromHash(location.hash)))
+    window.addEventListener('hashchange', follow)
+    window.addEventListener('popstate', follow)
+    return () => {
+      window.removeEventListener('hashchange', follow)
+      window.removeEventListener('popstate', follow)
+    }
+  }, [])
   const choose = (id: PageId) =>
     go(id === 'profile' ? profileRoute(route.section) : id === 'jobs' ? jobsRoute() : id === 'applications' ? applicationsRoute() : id === 'account' ? accountRoute : dataRoute)
   const section = (id: SectionId) => route.section === id
@@ -89,6 +125,7 @@ export function App() {
 
   const ai = accounts ? access.ai : undefined
   const trialEnded = Boolean(access.status?.trialGranted && !access.status.paid)
+  const missedTrial = Boolean(access.status && !access.status.trialGranted && !access.status.paid)
   // "Nilai dengan AI": the ten best roughly scored jobs for one credit. The feed page follows the stored jobs by itself.
   const scoreNow = async () => {
     const outcome = await scoreTopWithAi()
@@ -109,6 +146,13 @@ export function App() {
     return (
       <div className="flex min-h-full items-center justify-center bg-neutral-100 p-4">
         <LoginGate variant="expired" onSignedIn={signedIn} />
+      </div>
+    )
+  }
+  if (signedInHere && firstSync.length > 0) {
+    return (
+      <div className="flex min-h-full items-center justify-center bg-neutral-100 p-4">
+        <FirstSyncChoice conflicts={firstSync} onDone={() => setFirstSync([])} />
       </div>
     )
   }
@@ -158,7 +202,7 @@ export function App() {
               {route.page === 'jobs' && route.settings && <SaveIndicator state={feed.saveState} />}
             </header>
             )}
-            {showNotice && ai && <AccessAlert ai={ai} trialEnded={trialEnded} onSignIn={signIn} onBuy={buy} />}
+            {showNotice && ai && <AccessAlert ai={ai} trialEnded={trialEnded} missedTrial={missedTrial} onSignIn={signIn} onBuy={buy} />}
             {saveState === 'storage-full' && <StorageFullNotice />}
 
             {route.page === 'profile' && (
@@ -237,12 +281,13 @@ export function App() {
               />
             )}
             {route.page === 'data' && <DataPage profile={profile} commit={commit} />}
-            {route.page === 'account' && <AccountPage api={accountApi} onExport={() => go(dataRoute)} credits={accounts ? { status: access.status, now: new Date(), onBuy: buy, loadLedger } : undefined} />}
+            {route.page === 'account' && <AccountPage api={accountApi} onExport={() => go(dataRoute)} credits={accounts ? { status: access.status, now: new Date(), onBuy: buy, loadLedger } : undefined} onSignedOut={() => { setLoginOpen(false); access.signedOut() }} />}
           </div>
           )}
         </main>
       </div>
-      {accounts && buying && !locked && <BuyCreditsModal onClose={() => setBuying(false)} onPaid={() => void refreshAccess()} />}
+      <DocNotice />
+      {accounts && buying && !locked && <BuyCreditsModal soon={!PAYMENTS_OPEN} onClose={() => setBuying(false)} onPaid={() => void refreshAccess()} />}
     </div>
   )
 }

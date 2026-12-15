@@ -10,3 +10,4 @@ node_modules
 spikes/**/.bundle.mjs
 supabase/functions/
 supabase/.temp/
+dist-web/

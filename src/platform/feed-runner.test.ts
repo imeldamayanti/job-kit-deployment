@@ -7,9 +7,11 @@ import { createEmptyProfile } from '../core/profile/profile'
 vi.mock('./account', () => ({ callGenerate: vi.fn(), noteCredits: vi.fn(), loadAccountStatus: vi.fn() }))
 vi.mock('./sync', () => ({ storedUserId: vi.fn(), currentSession: vi.fn() }))
 vi.mock('./ai-client', () => ({ clientWithPermission: vi.fn() }))
+vi.mock('./docs', async (importOriginal) => ({ ...(await importOriginal<typeof import('./docs')>()), pushNow: vi.fn(async () => undefined) }))
 
 import { callGenerate } from './account'
 import { clientWithPermission } from './ai-client'
+import { pushNow } from './docs'
 import { executeRun } from './feed-runner'
 import { loadFeed, loadState, saveFeed, saveSettings } from './feed-storage'
 import { saveProfile } from './storage'
@@ -47,6 +49,37 @@ describe('executeRun in the server build', () => {
     expect(feed).toHaveLength(2)
     expect(feed.every((item) => item.score?.rough === true)).toBe(true)
     expect((await loadState()).aiProblem).toBeNull()
+  })
+
+  it('sends the new feed to the account before the run ends, so a stopping worker does not drop it', async () => {
+    vi.mocked(pushNow).mockClear()
+    let scoredWhenSent = false
+    vi.mocked(pushNow).mockImplementationOnce(async () => {
+      scoredWhenSent = (await loadFeed()).every((item) => item.score?.rough === true) && !(await loadState()).running
+    })
+    const handle = await executeRun({ auto: true })
+    await handle.finished
+    expect(pushNow).toHaveBeenCalledTimes(1)
+    expect(scoredWhenSent).toBe(true)
+  })
+
+  it('drops its result when the person signs out during the run: the feed cache is left as it was', async () => {
+    vi.mocked(storedUserId).mockResolvedValueOnce('u1').mockResolvedValue(null)
+    const before = await loadFeed()
+    const handle = await executeRun({ auto: true })
+    await handle.finished
+    expect(await loadFeed()).toEqual(before)
+    expect((await loadState()).running).toBe(false)
+    expect((await loadState()).lastRunAt).toBe('')
+  })
+
+  it('drops its result when another account signed in during the run', async () => {
+    vi.mocked(storedUserId).mockResolvedValueOnce('u1').mockResolvedValue('u2')
+    const before = await loadFeed()
+    const handle = await executeRun({ auto: true })
+    await handle.finished
+    expect(await loadFeed()).toEqual(before)
+    expect((await loadState()).running).toBe(false)
   })
 
   it('does not run when nobody is signed in', async () => {

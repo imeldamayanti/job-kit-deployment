@@ -51,6 +51,8 @@ export type TailoredCv = {
   aiVersion: CvParts
   // Which of Education and Work Experience leads the CV. Left out while it is the default (education first).
   order?: CvOrder
+  // The CV's language: bullets, headings and dates. Left out while it is the default (English).
+  lang?: 'id'
 } & CvParts
 
 // Filled by T51.

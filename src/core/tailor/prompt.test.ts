@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { CV_SYSTEM, cvUserPrompt } from './prompt'
+import { CV_SYSTEM, cvSystem, cvUserPrompt } from './prompt'
 import { pseudonymize } from './privacy'
 import { SAMPLE_WEB_DEV } from './sample-profiles'
 
 const job = { title: 'Frontend Engineer', description: 'Kami mencari engineer React dan TypeScript.' }
 
 describe('CV prompt', () => {
+  // The person picks the CV's language (Indonesia or English); English stays the default.
+  it('asks for the bullets in the language picked, English by default', () => {
+    expect(CV_SYSTEM).toBe(cvSystem('en'))
+    expect(cvSystem('en')).toMatch(/dalam bahasa Inggris/)
+    expect(cvSystem('id')).toMatch(/dalam bahasa Indonesia/)
+    expect(cvSystem('id')).not.toMatch(/dalam bahasa Inggris/)
+  })
+
   it('tells the model to use only the profile and to write no title, company, school or date', () => {
     expect(CV_SYSTEM).toMatch(/hanya/i)
     expect(CV_SYSTEM).toMatch(/jabatan, nama perusahaan, institusi, atau tanggal/i)

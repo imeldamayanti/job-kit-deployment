@@ -54,9 +54,18 @@ describe('supabase/billing.sql', () => {
     expect(sql).toContain('(select auth.uid())')
   })
 
+  it('keeps trial_grants closed to clients: RLS on, no policy, no grant, only a hash of the email', () => {
+    expect(sql).toContain('alter table public.trial_grants enable row level security;')
+    expect(sql).toContain('revoke all on public.trial_grants from anon, authenticated;')
+    expect(sql).not.toMatch(/create policy[^;]*on public\.trial_grants/)
+    expect(sql).not.toMatch(/grant [^;]* on public\.trial_grants/)
+    expect(sql).toContain('revoke all on function public.trial_email_key(text) from public, anon, authenticated;')
+    expect(sql).toMatch(/encode\(sha256\(/)
+  })
+
   it('every function is security definer with an empty search_path', () => {
     const fns = [...sql.matchAll(/create or replace function public\.(\w+)\(/g)].map((m) => m[1])
-    expect(fns.sort()).toEqual([...SERVICE_FUNCTIONS, 'ensure_account'].sort())
+    expect(fns.sort()).toEqual([...SERVICE_FUNCTIONS, 'ensure_account', 'trial_email_key'].sort())
     expect(sql.match(/security definer set search_path = ''/g)).toHaveLength(fns.length)
   })
 
@@ -65,10 +74,10 @@ describe('supabase/billing.sql', () => {
   })
 
   it('seeds the single package at the all-in price, with no admin fee', () => {
-    expect(sql).toContain("('basic', 10800, 50, true)")
+    expect(sql).toContain("('basic', 20000, 50, true)")
     // The packages table and its seed sit together, ahead of accounts.
     const pricing = sql.slice(sql.indexOf('create table if not exists public.packages'), sql.indexOf('create table if not exists public.accounts'))
-    expect(pricing).toContain('10800')
+    expect(pricing).toContain('20000')
     expect(pricing).not.toMatch(/admin/i)
   })
 

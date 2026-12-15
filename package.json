@@ -6,8 +6,10 @@
   "description": "Ketik sekali, lamar di mana saja.",
   "scripts": {
     "dev": "wxt",
+    "dev:web": "vite --config web/vite.config.ts",
     "dev:byok": "WXT_AI_MODE=byok wxt",
     "build": "wxt build",
+    "build:web": "vite build --config web/vite.config.ts && node scripts/assemble-site.mjs",
     "build:byok": "WXT_AI_MODE=byok wxt build",
     "zip": "wxt zip",
     "build:share": "WXT_SHARE_BUILD=true wxt build",
@@ -15,7 +17,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "build:functions": "node scripts/build-functions.mjs",
-    "deploy:functions": "npm run build:functions && supabase functions deploy generate create-payment midtrans-callback --project-ref ktgcjqxoohuvxwvsjhif",
+    "deploy:functions": "npm run build:functions && supabase functions deploy generate create-payment midtrans-callback --project-ref dqzfyrrcpjcifaqpuduq",
     "postinstall": "wxt prepare"
   },
   "dependencies": {
@@ -33,6 +35,7 @@
     "@types/node": "26.6.4",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.1.2",
     "@wxt-dev/module-react": "1.2.2",
     "esbuild": "0.28.2",
     "happy-dom": "20.14.6",

@@ -35,6 +35,8 @@ export type Access = {
   status: AccountStatus | null
   // Reads the session and the balance again (after signing in, buying, or a generate).
   refresh: () => Promise<void>
+  // The person signed out or deleted the account on purpose: back to signed-out at once, not "session expired".
+  signedOut: () => void
   session: SessionState
   // False until the first read of the session is in; the page draws nothing account-shaped before that.
   ready: boolean
@@ -92,6 +94,24 @@ export function useAccess(enabled = true): Access {
     }
   }, [check, enabled])
 
+  // Back in view: the session and the balance are read again, so a first read that failed (offline) does not leave the
+  // AI buttons on "Memeriksa saldo kredit…" for good, and a balance spent in another tab shows.
+  useEffect(() => {
+    if (!enabled) return
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void check()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [check, enabled])
+
+  const signedOut = useCallback(() => {
+    latest.current += 1
+    wasSignedIn.current = false
+    setStatus(null)
+    setSession('signed-out')
+  }, [])
+
   const level = accessLevel(session === 'signed-in', status)
-  return { level, status, refresh: check, session, ready: session !== 'checking', mode: featureMode(level, status), ai: aiAvailability(level, status) }
+  return { level, status, refresh: check, signedOut, session, ready: session !== 'checking', mode: featureMode(level, status), ai: aiAvailability(level, status) }
 }

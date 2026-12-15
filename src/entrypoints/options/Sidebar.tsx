@@ -2,6 +2,8 @@ import { Coins, Lock, LogIn } from 'lucide-react'
 import { expiryWarning, type AccountStatus } from '../../core/account/access'
 import { Button } from '../../ui/primitives/Button'
 import { Logo } from '../../ui/primitives/Logo'
+import { dataNote } from './dataNote'
+import { InstallPrompt } from './InstallPrompt'
 import { NAV_ITEMS, type PageId } from './pages'
 import type { AiAvailability } from './useAccess'
 
@@ -72,7 +74,7 @@ export function SidebarAccount({
   const warn = expiryWarning(status, now)
   const date = status.expiresAt ? formatExpiry(status.expiresAt) : ''
   const note = out
-    ? `${status.trialGranted && !status.paid ? 'Percobaanmu habis' : 'Kreditmu habis'}. Hanya AI yang berhenti; halaman dan datamu tetap terbuka.`
+    ? `${status.paid ? 'Kreditmu habis' : status.trialGranted ? 'Percobaanmu habis' : 'Belum ada kredit'}. Hanya AI yang berhenti; halaman dan datamu tetap terbuka.`
     : !status.paid
       ? 'Percobaan gratis. Habis, hanya AI yang berhenti.'
       : warn || date === ''
@@ -118,7 +120,7 @@ export function Sidebar({
         <Logo />
         <span className="text-[14px] font-bold text-text-primary">job-kit</span>
       </div>
-      <nav aria-label="Options" className="flex flex-row flex-wrap gap-1 md:flex-col">
+      <nav aria-label="Menu job-kit" className="flex flex-row flex-wrap gap-1 md:flex-col">
         {NAV_ITEMS.filter(({ id }) => !hidden.includes(id)).map(({ id, title }) => (
           <button
             key={id}
@@ -146,8 +148,9 @@ export function Sidebar({
         ))}
       </nav>
       {account}
+      <InstallPrompt variant="sidebar" />
       <p className={'mt-3 hidden rounded-lg bg-surface-sunken p-3 text-[12px] text-text-secondary md:block ' + (account ? '' : 'md:mt-auto')}>
-        Data disimpan tanpa enkripsi di storage browser ini. Sinkron ke server opsional dan ada di Akun.
+        {dataNote('Data disimpan tanpa enkripsi di storage browser ini. Sinkron ke server opsional dan ada di Akun.')}
       </p>
     </aside>
   )

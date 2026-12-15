@@ -7,8 +7,8 @@ import { parseLetter } from '../core/letters/parse'
 import { letterSystem, letterUserPrompt } from '../core/letters/prompt'
 import { validateGrounded } from '../core/tailor/grounded'
 import { parseOutput } from '../core/tailor/parse'
-import { ungroundedMessage, usesFallback } from '../core/tailor/pipeline'
-import { CV_SYSTEM, cvUserPrompt } from '../core/tailor/prompt'
+import { nothingWritten, ungroundedMessage } from '../core/tailor/pipeline'
+import { cvSystem, cvUserPrompt } from '../core/tailor/prompt'
 import type { Violation } from '../core/tailor/types'
 import type { Complete, Db, ServerEnv } from './ports'
 
@@ -34,11 +34,19 @@ const MESSAGES = {
   unauthenticated: 'Masuk dulu untuk memakai AI.',
   insufficient: 'Kredit tidak cukup.',
   expired: 'Kreditmu sudah hangus. Beli kredit untuk melanjutkan.',
-  budget: 'Layanan AI penuh bulan ini.',
-  'rate-limit': 'Terlalu cepat, coba lagi sebentar.',
+  budget: 'Layanan AI penuh bulan ini. Kreditmu tidak terpakai.',
+  'rate-limit': 'Batas pemakaian AI per jam tercapai. Coba lagi dalam satu jam. Kreditmu tidak terpakai.',
   ai: 'AI sedang gangguan. Kreditmu tidak terpakai.',
   unreadable: 'Balasan AI tidak bisa dibaca. Kreditmu tidak terpakai.',
 } as const
+
+// A guard answer as the person sees it. The two extra answers keep the codes the extension already knows.
+const GUARD_REFUSALS: Record<Exclude<Awaited<ReturnType<Db['guard']>>, 'ok'>, { error: GenerateError; message: string }> = {
+  budget: { error: 'budget', message: MESSAGES.budget },
+  'budget-free': { error: 'budget', message: 'Kuota AI untuk kredit percobaan bulan ini sudah habis. Beli kredit untuk lanjut memakai AI. Kreditmu tidak terpakai.' },
+  'rate-limit': { error: 'rate-limit', message: MESSAGES['rate-limit'] },
+  'refund-limit': { error: 'rate-limit', message: 'Terlalu banyak percobaan AI yang gagal. Coba lagi dalam satu jam. Kreditmu tidak terpakai.' },
+}
 
 const failure = (status: number, error: GenerateError, message: string, credits: number | null, violations?: Violation[]): HandlerResult => ({
   status,
@@ -66,7 +74,7 @@ const ungrounded = (usage: AiUsage, violations: Violation[]) =>
 async function writeCv(request: CvRequest, complete: Complete, report: GenerateDeps['report']): Promise<Outcome> {
   let reply: Awaited<ReturnType<Complete>>
   try {
-    reply = await complete(CV_SYSTEM, cvUserPrompt(request.job, request.payload), MAX_TOKENS.cv)
+    reply = await complete(cvSystem(request.lang), cvUserPrompt(request.job, request.payload), MAX_TOKENS.cv)
   } catch (error) {
     report?.('model', error)
     return aiFailed(NONE)
@@ -77,8 +85,9 @@ async function writeCv(request: CvRequest, complete: Complete, report: GenerateD
   // The same fact checker as the extension, on the payload's own Profile (the names are still codes here).
   const grounding = validateGrounded(parsed.output, profileFromPayload(request.payload))
   if (!grounding.ok) return ungrounded(usage, grounding.violations)
-  // An empty answer earns no charge but is still returned: the extension builds the CV from the Profile as written.
-  const fallback = usesFallback(parsed.output)
+  // An answer with no bullet at all earns no charge but is still returned: the extension builds the CV from the Profile as
+  // written. A partly blank answer is a CV the AI wrote, so it is charged (security audit H1, 2026-12-15).
+  const fallback = nothingWritten(parsed.output)
   return { reason: fallback ? 'fallback' : null, usage, respond: (credits) => done({ ok: true, kind: 'cv', text, fallback, credits, usage }) }
 }
 
@@ -141,7 +150,7 @@ export async function handleGenerate(input: { userId: string | null; body: unkno
 
   try {
     const guard = await db.guard(userId, env.budgetUsd, env.rateLimit)
-    if (guard !== 'ok') return failure(429, guard, MESSAGES[guard], null)
+    if (guard !== 'ok') return failure(429, GUARD_REFUSALS[guard].error, GUARD_REFUSALS[guard].message, null)
   } catch (error) {
     report?.('guard', error)
     return failure(500, 'ai', MESSAGES.ai, null)

@@ -15,6 +15,7 @@ import {
   searchApplications,
   STATUS_LABEL,
 } from '../../core/applications/view'
+import { capabilities } from '../../platform/capabilities'
 import { Button } from '../../ui/primitives/Button'
 import { TextField } from '../../ui/primitives/TextField'
 import { AppStatusBadge } from './AppStatusBadge'
@@ -211,7 +212,11 @@ export function ApplicationsPage({
           <Empty
             mascot="neutral"
             title="Belum ada lamaran"
-            body="Pilih lowongan di Lowongan, lalu tekan Siapkan lamaran. Lamaran yang kamu isi lewat Buka & isi juga muncul di sini."
+            body={
+              capabilities.extension
+                ? 'Pilih lowongan di Lowongan, lalu tekan Siapkan lamaran. Lamaran yang kamu isi lewat Buka & isi juga muncul di sini.'
+                : 'Tekan Tambah lamaran untuk mencatat lowongan yang kamu lamar, atau impor lowongan di Lowongan lalu tekan Siapkan lamaran.'
+            }
           >
             <Button onClick={onJobs}>Ke Lowongan</Button>
             {addButton}

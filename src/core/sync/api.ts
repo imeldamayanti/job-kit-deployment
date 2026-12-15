@@ -6,7 +6,7 @@ export type Session = { accessToken: string; refreshToken: string; expiresAt: nu
 export type ApiFailure = 'network' | 'rate-limit' | 'rejected' | 'signed-out' | 'conflict' | 'server'
 export type Row = { kind: string; ciphertext: string; updatedAt: string }
 
-type FetchFn = typeof fetch
+export type FetchFn = typeof fetch
 const nowSeconds = () => Math.floor(Date.now() / 1000)
 
 // A secret or service_role key in a browser extension would give the database to every user.
@@ -22,9 +22,9 @@ export function isConfigured(config: SupabaseConfig): boolean {
   }
 }
 
-const base = (config: SupabaseConfig) => config.url.replace(/\/$/, '')
+export const base = (config: SupabaseConfig) => config.url.replace(/\/$/, '')
 const publicHeaders = (config: SupabaseConfig) => ({ 'Content-Type': 'application/json', apikey: config.key })
-const userHeaders = (config: SupabaseConfig, session: Session) => ({ ...publicHeaders(config), Authorization: `Bearer ${session.accessToken}` })
+export const userHeaders = (config: SupabaseConfig, session: Session) => ({ ...publicHeaders(config), Authorization: `Bearer ${session.accessToken}` })
 
 function failure(status: number): ApiFailure {
   if (status === 429) return 'rate-limit'
@@ -33,21 +33,36 @@ function failure(status: number): ApiFailure {
   return status >= 400 && status < 500 ? 'rejected' : 'server'
 }
 
-async function request(fetchFn: FetchFn, url: string, init: RequestInit): Promise<{ ok: true; status: number; body: unknown } | { ok: false; reason: ApiFailure }> {
-  let response: Response
+// A request with no answer by then counts as offline, so a slow server never holds a caller (or what is queued behind it) for long.
+// The timeout covers the whole transfer, so a caller moving a large body (a document) passes a longer one.
+const REQUEST_TIMEOUT_MS = 15_000
+
+export async function request(
+  fetchFn: FetchFn,
+  url: string,
+  init: RequestInit,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<{ ok: true; status: number; body: unknown } | { ok: false; reason: ApiFailure }> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
-    response = await fetchFn(url, init)
-  } catch {
-    return { ok: false, reason: 'network' }
+    let response: Response
+    try {
+      response = await fetchFn(url, { ...init, signal: controller.signal })
+    } catch {
+      return { ok: false, reason: 'network' }
+    }
+    if (!response.ok) return { ok: false, reason: failure(response.status) }
+    let body: unknown = null
+    try {
+      body = await response.json()
+    } catch {
+      // Empty body (204), or the timeout aborted the read: the status already said it worked.
+    }
+    return { ok: true, status: response.status, body }
+  } finally {
+    clearTimeout(timer)
   }
-  if (!response.ok) return { ok: false, reason: failure(response.status) }
-  let body: unknown = null
-  try {
-    body = await response.json()
-  } catch {
-    // Empty body (204): fine.
-  }
-  return { ok: true, status: response.status, body }
 }
 
 type Failed = { ok: false; reason: ApiFailure }

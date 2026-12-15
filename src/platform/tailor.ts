@@ -1,4 +1,5 @@
 import type { AiFailure } from '../core/ai/errors'
+import type { Lang } from '../core/tailor/language'
 import type { AiUsage, ScoringClient } from '../core/ai/score'
 import { attachCv } from '../core/applications/applications'
 import type { SaveOutcome } from '../core/profile/autosave'
@@ -54,12 +55,12 @@ export const FALLBACK_NOTE = {
 // Whether "Buat CV" is on for this application, and if not why (FR-46). The screen calls this to draw the button.
 export const cvStatus = (applicationId: string, now = new Date()): Promise<CvAvailability> => availabilityOf(applicationId, now)
 
-type Options = { client?: ScoringClient; now?: Date; acknowledged?: boolean }
+type Options = { client?: ScoringClient; now?: Date; acknowledged?: boolean; lang?: Lang }
 
 // "Buat CV" (FR-39): one AI call, then the CV is stored and the application points at it. A refused or failed answer
 // changes nothing, so an earlier CV stays (PRD §8). In the own-key build a call that got an answer counts for the day, even if
 // it was refused; in the server build the credits count instead and the server refunds what it refuses (spec §6).
-export async function buildCv(applicationId: string, { client, now = new Date(), acknowledged = false }: Options = {}): Promise<BuildCvResult> {
+export async function buildCv(applicationId: string, { client, now = new Date(), acknowledged = false, lang }: Options = {}): Promise<BuildCvResult> {
   const [data, profile, settings, key, usage] = await Promise.all([
     loadApplicationData(), loadProfile(), loadSettings(), AI_MODE === 'byok' ? loadAiKey() : Promise.resolve(''), loadDocumentUsage(),
   ])
@@ -80,7 +81,7 @@ export async function buildCv(applicationId: string, { client, now = new Date(),
   }
 
   const result = await tailorCv({
-    profile, application: app, now, newId,
+    profile, application: app, now, newId, lang,
     ...(await documentSource(settings, key, client)),
   })
 

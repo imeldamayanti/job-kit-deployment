@@ -12,6 +12,11 @@ vi.mock('../../platform/sync', async (importOriginal) => ({
   currentSession: vi.fn(),
   storedUserId: vi.fn(),
 }))
+// The purchase flow as it runs once payments are open.
+vi.mock('../../core/account/access', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../core/account/access')>()),
+  PAYMENTS_OPEN: true,
+}))
 vi.mock('../../platform/account', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../platform/account')>()),
   loadAccountStatus: vi.fn(),
@@ -79,7 +84,7 @@ beforeEach(() => {
   vi.mocked(loadAccountStatus).mockImplementation(async () => status(balance))
   vi.mocked(refreshAccountStatus).mockImplementation(async () => status(balance))
   vi.mocked(loadLedger).mockResolvedValue([])
-  vi.mocked(createPayment).mockResolvedValue({ ok: true, purchaseId: 'p1', qrUrl: 'https://api.midtrans.com/v2/qris/p1/qr-code', amountIdr: 10800, credits: 50, expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() })
+  vi.mocked(createPayment).mockResolvedValue({ ok: true, purchaseId: 'p1', qrUrl: 'https://api.midtrans.com/v2/qris/p1/qr-code', amountIdr: 20000, credits: 50, expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() })
   vi.mocked(purchaseStatus).mockResolvedValue('pending')
 })
 

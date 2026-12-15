@@ -7,6 +7,7 @@ import { buildPlan } from '../../core/matching/plan'
 import { selectItems } from '../../core/matching/selection'
 import { sectionForKey } from '../../core/profile/sections'
 import { isProfileEmpty } from '../../core/profile/summary'
+import { refreshDocsOnVisible } from '../../platform/docs'
 import { openApplicationPage, openEditProfile } from '../../platform/navigation'
 import { requestSiteAccess } from '../../platform/permissions'
 import { usePanelTab } from '../../ui/hooks/usePanelTab'
@@ -42,6 +43,8 @@ export function App() {
   const [overwrite, setOverwrite] = useState<ReadonlySet<string>>(new Set())
   const [tab, setTab] = useState<TabId>('autofill')
   const profileEmpty = profile !== null && isProfileEmpty(profile)
+  // The profile edited on the web reaches the panel when it comes back into view.
+  useEffect(() => refreshDocsOnVisible(), [])
 
   const scan = state.status === 'ready' ? state.scan : undefined
   const panelTab = usePanelTab(state.status === 'ready' ? state.tab?.id : undefined)

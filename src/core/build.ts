@@ -20,3 +20,6 @@ export const AI_MODE: AiMode = import.meta.env.WXT_SHARE_BUILD === 'true' ? 'off
 export const AI_ENABLED: boolean = AI_MODE !== 'off'
 // The Threads source reads a logged-in session, which is for the owner's own browser only, so it stays out of the shared build.
 export const THREAD_ENABLED: boolean = !isShareBuild(import.meta.env.WXT_SHARE_BUILD)
+// Profile, applications and the feed live in Supabase (`user_docs`) only in the server build, the one with accounts.
+// The other builds keep them on this device alone, as before.
+export const DOCS_SYNC: boolean = AI_MODE === 'server'

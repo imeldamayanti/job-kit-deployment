@@ -13,6 +13,14 @@ vi.mock('../../platform/sync', async (importOriginal) => ({
   storedUserId: vi.fn(),
   startLogin: vi.fn(),
   finishLogin: vi.fn(),
+  signOutDevice: vi.fn(),
+  loadAccount: vi.fn(),
+  deleteMyAccount: vi.fn(),
+}))
+vi.mock('../../platform/docs-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../platform/docs-session')>()),
+  checkFirstSync: vi.fn(),
+  resolveFirstSync: vi.fn(),
 }))
 vi.mock('../../platform/account', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../platform/account')>()),
@@ -21,8 +29,9 @@ vi.mock('../../platform/account', async (importOriginal) => ({
 }))
 
 import { loadAccountStatus, refreshAccountStatus } from '../../platform/account'
+import { checkFirstSync, resolveFirstSync } from '../../platform/docs-session'
 import { loadProfile, saveProfile } from '../../platform/storage'
-import { currentSession, finishLogin, startLogin, storedUserId } from '../../platform/sync'
+import { currentSession, deleteMyAccount, finishLogin, loadAccount, signOutDevice, startLogin, storedUserId } from '../../platform/sync'
 import { App } from './App'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -34,12 +43,14 @@ const status = (change: Partial<AccountStatus> = {}): AccountStatus => ({
 const daysFromNow = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString()
 
 function signedOut() {
+  vi.mocked(loadAccount).mockResolvedValue({ configured: true, email: null })
   vi.mocked(currentSession).mockResolvedValue(null)
   vi.mocked(storedUserId).mockResolvedValue(null)
   vi.mocked(loadAccountStatus).mockResolvedValue(null)
   vi.mocked(refreshAccountStatus).mockResolvedValue(null)
 }
 function signedIn(current: AccountStatus | null) {
+  vi.mocked(loadAccount).mockResolvedValue({ configured: true, email: session.email })
   vi.mocked(currentSession).mockResolvedValue(session)
   vi.mocked(storedUserId).mockResolvedValue('u1')
   vi.mocked(loadAccountStatus).mockResolvedValue(current)
@@ -89,6 +100,8 @@ beforeEach(() => {
   fakeBrowser.reset()
   vi.mocked(startLogin).mockResolvedValue({ ok: true })
   vi.mocked(finishLogin).mockResolvedValue({ ok: true })
+  vi.mocked(checkFirstSync).mockResolvedValue([])
+  vi.mocked(resolveFirstSync).mockResolvedValue(undefined)
   signedOut()
 })
 
@@ -200,6 +213,13 @@ describe('signed in, trial credits used up: only AI stops', () => {
     expect(sidebar().textContent).toContain('Percobaanmu habis. Hanya AI yang berhenti; halaman dan datamu tetap terbuka.')
   })
 
+  it('Beli kredit says buying opens soon while payments are not open yet', async () => {
+    trialOver()
+    await render('#jobs?state=list')
+    await click(buttons('Beli kredit')[0])
+    expect(document.body.textContent).toContain('Pembelian kredit segera hadir')
+  })
+
   it('keeps Lamaran open and editable', async () => {
     trialOver()
     await render('#applications?state=list')
@@ -216,6 +236,17 @@ describe('signed in, trial credits used up: only AI stops', () => {
 })
 
 describe('signed in, the balance not known or not the trial', () => {
+  it('reads the balance again when the page comes back into view, so "Memeriksa saldo" does not stay', async () => {
+    signedIn(null)
+    await render('#jobs?state=list')
+    expect(text()).toContain('Memeriksa saldo kredit…')
+    vi.mocked(refreshAccountStatus).mockResolvedValue(status({ credits: 4 }))
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+    await settle()
+    expect(text()).not.toContain('Memeriksa saldo kredit…')
+    expect(sidebar().textContent).toContain('4')
+  })
+
   it('status still unknown counts as checking: pages open, no Beli kredit, AI waits for the balance', async () => {
     signedIn(null)
     await render('#jobs?state=list')
@@ -237,6 +268,8 @@ describe('signed in, the balance not known or not the trial', () => {
     expect(button('Nilai dengan AI · 1 kredit')?.disabled).toBe(true)
     expect(text()).toContain(AI_GATE)
     expect(text()).not.toContain('Percobaan gratismu sudah habis')
+    expect(text()).toContain('Kredit gratis hanya untuk 20 pendaftar pertama dengan email Gmail, Yahoo, Outlook, atau iCloud. Lowongan dan Lamaran tetap terbuka')
+    expect(sidebar().textContent).toContain('Belum ada kredit. Hanya AI yang berhenti; halaman dan datamu tetap terbuka.')
     expect(buttons('Beli kredit').length).toBeGreaterThan(0)
   })
 
@@ -322,5 +355,81 @@ describe('session expired', () => {
     await signInThroughTheCard()
     expect(field('Nama depan').value).toBe('Siti')
     expect(text()).not.toContain('Masuk lagi ke job-kit')
+  })
+})
+
+describe('first sign-in with data here and in the account', () => {
+  it('asks which copy to keep, full screen, before anything else; Lanjutkan resolves and opens the page', async () => {
+    await saveProfile(setPersonalField(createEmptyProfile(), 'firstName', 'Siti'))
+    vi.mocked(checkFirstSync).mockResolvedValue([{ kind: 'applications', label: 'Lamaran', localCount: 3, serverCount: 5 }])
+    vi.mocked(finishLogin).mockImplementation(async () => {
+      signedIn(status())
+      return { ok: true }
+    })
+    await render('#personal')
+    expect(checkFirstSync).not.toHaveBeenCalled()
+    await signInThroughTheCard()
+
+    expect(text()).toContain('Lamaran: 3 di perangkat ini, 5 di akunmu')
+    expect(field('Nama depan')).toBeUndefined()
+    expect(sidebar()).toBeNull()
+
+    const server = [...document.querySelectorAll('label')].find((l) => l.textContent?.trim() === 'Pakai yang di akun')?.control as HTMLInputElement
+    await click(server)
+    await click(button('Lanjutkan'))
+    await settle()
+
+    expect(resolveFirstSync).toHaveBeenCalledWith({ applications: 'server' })
+    expect(text()).not.toContain('di perangkat ini, 5 di akunmu')
+    expect(field('Nama depan').value).toBe('Siti')
+  })
+
+  it('asks on opening the page too, when the choice is still open from an earlier sign-in', async () => {
+    signedIn(status())
+    vi.mocked(checkFirstSync).mockResolvedValue([{ kind: 'profile', label: 'Profil', localCount: 1, serverCount: 2 }])
+    await render('#personal')
+    expect(text()).toContain('Profil: 1 di perangkat ini, 2 di akunmu')
+  })
+})
+
+describe('signing out or deleting the account on the Akun page', () => {
+  it('Keluar goes straight to the sign-in card: no old balance, no "session expired"', async () => {
+    signedIn(status({ credits: 7 }))
+    vi.mocked(signOutDevice).mockImplementation(async () => signedOut())
+    await render('#account')
+    expect(sidebar().textContent).toContain('7')
+    await click(button('Keluar'))
+    await settle()
+    expect(text()).toContain('Masuk ke job-kit')
+    expect(text()).not.toContain('Sesi masukmu sudah habis')
+    expect(text()).not.toContain('Riwayat kredit')
+    expect(sidebar().textContent).not.toContain('Saldo')
+  })
+
+  it('Hapus akun also ends on the sign-in card', async () => {
+    signedIn(status({ credits: 0 }))
+    vi.mocked(deleteMyAccount).mockImplementation(async () => (signedOut(), { ok: true }))
+    await render('#account')
+    await click(button('Hapus akun'))
+    await type(field('Ketik HAPUS untuk melanjutkan'), 'HAPUS')
+    await click(button('Hapus akun dan data online'))
+    await settle()
+    expect(text()).toContain('Masuk ke job-kit')
+    expect(text()).not.toContain('Sesi masukmu sudah habis')
+  })
+})
+
+describe('the address bar follows the page', () => {
+  it('writes the page into the hash, and Back (a hash change) shows the page named there', async () => {
+    signedIn(status({ credits: 5 }))
+    await render('#personal')
+    await click(buttons('Data')[0])
+    expect(location.hash).toBe('#data')
+    await act(async () => {
+      location.hash = '#account'
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    await settle()
+    expect(text()).toContain('Saldo kredit dan akun tempat datamu disimpan.')
   })
 })

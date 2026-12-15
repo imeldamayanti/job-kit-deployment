@@ -8,7 +8,8 @@ import { assemble, validateGrounded, violationMessage } from './grounded'
 import { profileHash } from './hash'
 import { parseOutput } from './parse'
 import { pseudonymize } from './privacy'
-import { CV_SYSTEM, cvUserPrompt } from './prompt'
+import { cvSystem, cvUserPrompt } from './prompt'
+import { CV_LANG, type Lang } from './language'
 import type { TailorOutput, Violation } from './types'
 
 export type TailorInput = {
@@ -17,6 +18,8 @@ export type TailorInput = {
   now: Date
   newId: () => string
   maxTokens?: number
+  // The CV's language, picked on the CV tab. English when left out.
+  lang?: Lang
 } & AiSource
 
 // Where the AI answer comes from: the person's own provider, or the server (`remote`), which holds the key and the model.
@@ -51,6 +54,10 @@ export async function askForDocument(
 // What the AI left empty is filled from the Profile as written (T45), and the server does not charge for it (spec §6).
 export const usesFallback = (output: TailorOutput): boolean => output.experience.length === 0 || output.experience.some((e) => e.bullets.every((b) => b.trim() === ''))
 
+// The server refunds only when the AI wrote no bullet at all. One blank experience among written ones (an empty description,
+// or one sent on purpose to get a free CV) still leaves a CV the AI wrote, so it keeps the charge.
+export const nothingWritten = (output: TailorOutput): boolean => output.experience.every((e) => e.bullets.every((b) => b.trim() === ''))
+
 // The server answered and took the credit (it does not for a fallback answer), and then the check on this device turned the
 // answer down. Nothing is refunded from here, so the message says so plainly instead of promising it back.
 export const CHARGED_NOTE = '1 kredit sudah terpakai.'
@@ -63,7 +70,7 @@ const MAX_SHOWN = 3
 export function ungroundedMessage(violations: Violation[]): string {
   const shown = violations.slice(0, MAX_SHOWN).map(violationMessage).join(' ')
   const more = violations.length > MAX_SHOWN ? ` Dan ${violations.length - MAX_SHOWN} lainnya.` : ''
-  return `Hasil AI ditolak karena memuat hal yang tidak ada di Profile-mu. ${shown}${more}`
+  return `Hasil AI ditolak karena memuat hal yang tidak ada di profilmu. ${shown}${more}`
 }
 
 // A failure leaves no CV behind (PRD §8): the caller keeps the earlier one and shows `message`.
@@ -83,15 +90,15 @@ export type TailorSuccess = { ok: true; cv: TailoredCv; usage: AiUsage; fallback
 // reject what the Profile does not support → coverage → CV. Only the AI's wording is kept; titles, companies, schools
 // and dates come from the Profile.
 export async function tailorCv(input: TailorInput): Promise<TailorSuccess | TailorFailure> {
-  const { profile, application, now, newId, maxTokens = 3000 } = input
+  const { profile, application, now, newId, maxTokens = 3000, lang = CV_LANG } = input
   const { title, description } = application.job
   if (description.trim() === '') return { ok: false, reason: 'no-text', message: 'Tempel teks lowongan dulu.', usage: NO_TOKENS }
 
   const hidden = pseudonymize(profile)
   const reply = await askForDocument(
     input,
-    { system: CV_SYSTEM, user: cvUserPrompt({ title, description }, hidden.payload), maxTokens },
-    { kind: 'cv', job: { title, description }, payload: hidden.payload },
+    { system: cvSystem(lang), user: cvUserPrompt({ title, description }, hidden.payload), maxTokens },
+    { kind: 'cv', job: { title, description }, payload: hidden.payload, lang },
   )
   if (!reply.ok) return reply.failure
   const usage = reply.usage
@@ -119,6 +126,7 @@ export async function tailorCv(input: TailorInput): Promise<TailorSuccess | Tail
     edited: false,
     ...parts,
     aiVersion: structuredClone(parts),
+    ...(lang === 'id' && { lang: 'id' as const }),
   }
   return { ok: true, cv, usage, fallback }
 }

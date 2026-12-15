@@ -15,7 +15,7 @@ export const MAX_PAYLOAD_CHARS = 60_000
 
 export type ScoreJob = Pick<Job, 'id' | 'title' | 'company' | 'location' | 'workplace' | 'level' | 'contract' | 'salary' | 'experience' | 'description'>
 
-export type CvRequest = { kind: 'cv'; job: { title: string; description: string }; payload: CvPayload }
+export type CvRequest = { kind: 'cv'; job: { title: string; description: string }; payload: CvPayload; lang: Lang }
 export type LetterRequest = { kind: 'letter'; job: { title: string; company: string; description: string }; payload: CvPayload; lang: Lang; tone: Tone }
 export type ScoreRequest = { kind: 'score'; summary: ProfileSummary; jobs: ScoreJob[] }
 export type GenerateRequest = CvRequest | LetterRequest | ScoreRequest
@@ -117,7 +117,10 @@ export function validateRequest(body: unknown): { ok: true; request: GenerateReq
   const { job } = body
   if (body.kind === 'cv') {
     if (!isRecordOf(job, ['title', 'description'])) return fail('Data lowongan tidak lengkap.')
-    return { ok: true, request: { kind: 'cv', job: { title: job.title as string, description: job.description as string }, payload: payload.value } }
+    // An extension built before the language choice sends none: its CV stays in English.
+    const lang = body.lang === undefined ? 'en' : body.lang
+    if (!LANGS.includes(lang as Lang)) return fail('Bahasa CV tidak dikenal.')
+    return { ok: true, request: { kind: 'cv', job: { title: job.title as string, description: job.description as string }, payload: payload.value, lang: lang as Lang } }
   }
   if (!isRecordOf(job, ['title', 'company', 'description'])) return fail('Data lowongan tidak lengkap.')
   const { lang, tone } = body

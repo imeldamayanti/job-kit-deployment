@@ -122,7 +122,7 @@ export function LoginGate({
           <TextField label="Email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
           {variant === 'new' && (
             <Notice tone="info" icon={<Coins size={16} strokeWidth={2} />}>
-              Akun baru dapat <b>3 kredit gratis saat daftar</b> untuk mencoba CV, surat, dan skor AI.
+              20 pendaftar pertama dengan email Gmail, Yahoo, Outlook, atau iCloud dapat <b>20 kredit gratis</b> untuk mencoba CV, surat, dan skor AI.
             </Notice>
           )}
           {message && <p role="status" className="text-[13px] text-amber-700">{message}</p>}
@@ -172,12 +172,15 @@ export function LoginGate({
 export function AccessAlert({
   ai,
   trialEnded,
+  missedTrial = false,
   onSignIn,
   onBuy,
 }: {
   ai: AiAvailability
   // The free trial credits are used up and nothing was ever bought.
   trialEnded: boolean
+  // Signed up after the free credits for the first 20 sign-ups ran out, and nothing was ever bought.
+  missedTrial?: boolean
   onSignIn: () => void
   onBuy: () => void
 }) {
@@ -198,7 +201,7 @@ export function AccessAlert({
     return (
       <div role="note" className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-accent-wash px-4 py-3 text-[13px] text-text-primary">
         <p className="min-w-[15rem] flex-1">
-          <b>{trialEnded ? 'Percobaan gratismu sudah habis.' : 'Kreditmu habis.'}</b> Lowongan dan Lamaran tetap terbuka dan bisa kamu edit; hanya Buat CV, Buat surat, dan Nilai dengan AI yang berhenti sampai kamu membeli kredit.
+          <b>{trialEnded ? 'Percobaan gratismu sudah habis.' : missedTrial ? 'Kredit gratis hanya untuk 20 pendaftar pertama dengan email Gmail, Yahoo, Outlook, atau iCloud.' : 'Kreditmu habis.'}</b> Lowongan dan Lamaran tetap terbuka dan bisa kamu edit; hanya Buat CV, Buat surat, dan Nilai dengan AI yang berhenti sampai kamu membeli kredit.
         </p>
         <Button onClick={onBuy}>Beli kredit</Button>
       </div>

@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, ChevronDown, Trash2 } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { Button } from '../../ui/primitives/Button'
 import { IconButton } from '../../ui/primitives/IconButton'
 
 type EntryCardProps = {
@@ -33,6 +34,8 @@ export function EntryCard({
   onDelete,
   children,
 }: EntryCardProps) {
+  // The entry is autosaved and synced to every device, so the bin asks once before it deletes.
+  const [confirming, setConfirming] = useState(false)
   return (
     <article className="rounded-xl border border-border bg-surface shadow-md">
       <div className="flex items-center gap-1 p-2">
@@ -69,10 +72,17 @@ export function EntryCard({
         <IconButton label="Turunkan" disabled={!canMoveDown} onClick={onMoveDown}>
           <ArrowDown size={16} strokeWidth={2} aria-hidden="true" />
         </IconButton>
-        <IconButton label="Hapus" onClick={onDelete}>
+        <IconButton label="Hapus" onClick={() => setConfirming(true)}>
           <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
         </IconButton>
       </div>
+      {confirming && (
+        <div role="alertdialog" aria-label="Hapus entri" className="flex flex-wrap items-center gap-2 border-t border-border bg-rose-50 px-4 py-3">
+          <p className="mr-auto text-[13px] text-text-primary">Hapus {title.trim() || 'entri ini'}?</p>
+          <Button variant="secondary" onClick={() => setConfirming(false)}>Batal</Button>
+          <Button variant="danger" onClick={() => { setConfirming(false); onDelete() }}>Ya, hapus</Button>
+        </div>
+      )}
       {expanded && <div className="border-t border-border p-5">{children}</div>}
     </article>
   )

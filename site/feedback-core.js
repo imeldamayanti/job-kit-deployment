@@ -2,7 +2,7 @@
 export const KINDS = ['Masalah', 'Saran', 'Lainnya']
 export const MAX_MESSAGE = 2000
 
-// Only a public key may ship in a web page. A secret or service_role key here would hand the database to every visitor.
+// Only a public key may ship in a web page. A secret or service-role key here would hand the database to every visitor.
 export function isPublicKey(key) {
   if (typeof key !== 'string' || key === '') return false
   if (key.startsWith('sb_publishable_')) return true

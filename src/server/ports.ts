@@ -22,7 +22,7 @@ export type Db = {
   reserve(user: string, kind: GenerateRequest['kind'], cost: number): Promise<{ ok: true; id: string } | { ok: false; error: 'insufficient' | 'expired' }>
   // Returns the balance after the settlement.
   settle(id: string, ok: boolean, refundReason: string | null, model: string, inTok: number, outTok: number, costUsd: number): Promise<number>
-  guard(user: string, budgetUsd: number, rate: number): Promise<'ok' | 'budget' | 'rate-limit'>
+  guard(user: string, budgetUsd: number, rate: number): Promise<'ok' | 'budget' | 'budget-free' | 'rate-limit' | 'refund-limit'>
   balance(user: string): Promise<number>
 }
 

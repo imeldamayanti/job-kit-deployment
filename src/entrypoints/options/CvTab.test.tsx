@@ -457,3 +457,23 @@ describe('CvTab: credits in the server build', () => {
     expect(document.querySelector('[role="status"]')?.textContent).toBe('CV siap. 1 kredit terpakai, sisa 41.')
   })
 })
+
+describe('CvTab: the CV language', () => {
+  const chip = (label: string) => [...document.querySelectorAll('[role=group][aria-label="Bahasa CV"] button')].find((b) => b.textContent?.trim() === label)
+
+  it('lets the person pick Indonesia or English before making the CV, English by default', async () => {
+    const onLang = vi.fn()
+    await render(state('empty', { lang: 'en', onLang }))
+    expect(chip('English')?.getAttribute('aria-pressed')).toBe('true')
+    expect(chip('Indonesia')?.getAttribute('aria-pressed')).toBe('false')
+    await click(chip('Indonesia'))
+    expect(onLang).toHaveBeenCalledWith('id')
+  })
+
+  it('on a made CV, says a different pick is used on Buat ulang', async () => {
+    const text = await render(state('result', { lang: 'id', onLang: vi.fn() }))
+    expect(chip('Indonesia')?.getAttribute('aria-pressed')).toBe('true')
+    expect(text).toContain('Dipakai saat Buat ulang.')
+    expect(await render(state('result', { lang: 'en', onLang: vi.fn() }))).not.toContain('Dipakai saat Buat ulang.')
+  })
+})

@@ -22,14 +22,15 @@ const MESSAGES: Record<GenerateError, string> = {
   insufficient: 'Kredit tidak cukup.',
   expired: 'Kreditmu sudah hangus. Beli kredit untuk melanjutkan.',
   budget: 'Layanan AI penuh bulan ini. Kreditmu tidak terpakai.',
-  'rate-limit': 'Terlalu cepat, coba lagi sebentar. Kreditmu tidak terpakai.',
+  'rate-limit': 'Batas pemakaian AI per jam tercapai. Coba lagi dalam satu jam. Kreditmu tidak terpakai.',
   'invalid-request': 'Permintaan tidak bisa diproses.',
   ai: 'AI sedang gangguan. Kreditmu tidak terpakai.',
   unreadable: 'Balasan AI tidak bisa dibaca. Kreditmu tidak terpakai.',
-  ungrounded: 'Hasil AI ditolak karena memuat hal yang tidak ada di Profile-mu. Kreditmu tidak terpakai.',
+  ungrounded: 'Hasil AI ditolak karena memuat hal yang tidak ada di profilmu. Kreditmu tidak terpakai.',
 }
-// The server's wording of these lacks the sentence about the credit, or says "dulu" where a session has simply run out.
-const OWN_WORDING: readonly GenerateError[] = ['unauthenticated', 'budget', 'rate-limit']
+// The server says "dulu" where a session has simply run out. Budget and rate-limit refusals keep the server's text: it
+// tells a trial quota or too many failed calls apart from the plain limits.
+const OWN_WORDING: readonly GenerateError[] = ['unauthenticated']
 
 export const refusalMessage = (code: GenerateError, serverMessage = ''): string =>
   OWN_WORDING.includes(code) || serverMessage.trim() === '' ? MESSAGES[code] : serverMessage

@@ -1,14 +1,13 @@
 import { browser } from 'wxt/browser'
-import { storage } from 'wxt/utils/storage'
 import type { SaveOutcome } from '../core/profile/autosave'
 import { migrateProfile } from '../core/profile/migrate'
 import { createEmptyProfile } from '../core/profile/profile'
 import { isQuotaError } from '../core/profile/storage-errors'
 import type { Profile } from '../core/profile/types'
+import { defineProfileDoc } from './docs'
 
-const profileItem = storage.defineItem<Profile>('local:profile', {
-  fallback: createEmptyProfile(),
-})
+// Kept in user_docs while signed in; 'local:profile' is the cache (and the whole store when signed out).
+const profileItem = defineProfileDoc('local:profile', createEmptyProfile)
 
 export async function loadProfile(): Promise<Profile> {
   return migrateProfile(await profileItem.getValue())

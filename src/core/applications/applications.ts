@@ -41,11 +41,22 @@ const isWebUrl = (text: string) => {
   }
 }
 
+// A job link as something a browser can open: http(s) as typed, a bare address ("kalibrr.com/job/1") with https:// in front.
+// Null for anything else (empty, another scheme such as javascript: or mailto:, or words), so no broken link is drawn.
+export function toWebUrl(text: string): string | null {
+  const typed = text.trim()
+  if (typed === '') return null
+  if (isWebUrl(typed)) return typed
+  if (/^[a-z][a-z0-9+.-]*:/i.test(typed) || /\s/.test(typed)) return null
+  const withScheme = `https://${typed}`
+  return isWebUrl(withScheme) && /^[^/]+\.[a-z]{2,}(?:[/:?#]|$)/i.test(typed) ? withScheme : null
+}
+
 export function validateManual(input: ManualInput): ManualErrors {
   const errors: ManualErrors = {}
   if (input.title.trim() === '') errors.title = 'Isi judul lowongan.'
   if (input.company.trim() === '') errors.company = 'Isi nama perusahaan.'
-  if (input.url.trim() !== '' && !isWebUrl(input.url.trim())) errors.url = 'Link harus diawali http:// atau https://.'
+  if (input.url.trim() !== '' && toWebUrl(input.url) === null) errors.url = 'Ini bukan alamat web. Tempel link lowongannya, misalnya https://…'
   return errors
 }
 
@@ -101,7 +112,7 @@ export function updateApplication(app: Application, patch: ApplicationPatch, now
     job: {
       ...app.job,
       description: patch.description ?? app.job.description,
-      url: patch.url === undefined ? app.job.url : patch.url.trim(),
+      url: patch.url === undefined ? app.job.url : (toWebUrl(patch.url) ?? patch.url.trim()),
     },
     updatedAt: now.toISOString(),
   }
@@ -148,7 +159,7 @@ export const noteDownload = (app: Application, now: Date): Application => withEv
 
 // One application per posting here too: a link that an application already has returns that one.
 export function createManualApplication(apps: Application[], input: ManualInput, now: Date, newId: () => string): CreateResult {
-  const url = input.url.trim()
+  const url = toWebUrl(input.url) ?? input.url.trim()
   const key = linkKey(url)
   const existing = key === '' ? undefined : apps.find((app) => linkKey(app.job.url) === key)
   if (existing) return { apps, app: existing, created: false }

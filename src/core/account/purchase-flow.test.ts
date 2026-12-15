@@ -3,7 +3,7 @@ import type { CreatePaymentResponse } from '../generate/protocol'
 import { CREATE_FAILED_MESSAGE, formatCountdown, nextState, POLL_MS, QR_VALID_MINUTES, remainingMs, STATUS_TIMEOUT_MS, type FlowState } from './purchase-flow'
 
 const created: Extract<CreatePaymentResponse, { ok: true }> = {
-  ok: true, purchaseId: 'p1', qrUrl: 'https://api.midtrans.com/v2/qris/p1/qr-code', amountIdr: 10800, credits: 50, expiresAt: '2026-11-19T10:30:00.000Z',
+  ok: true, purchaseId: 'p1', qrUrl: 'https://api.midtrans.com/v2/qris/p1/qr-code', amountIdr: 20000, credits: 50, expiresAt: '2026-11-19T10:30:00.000Z',
 }
 const waiting: FlowState = { step: 'waiting', purchaseId: 'p1', qrUrl: created.qrUrl, expiresAt: created.expiresAt }
 const at = (iso: string) => new Date(iso)

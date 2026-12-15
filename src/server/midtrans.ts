@@ -28,7 +28,7 @@ function sameText(a: string, b: string): boolean {
 }
 
 // A notification is genuine when signature_key equals SHA512(order_id + status_code + gross_amount + server key). The three
-// fields are used exactly as Midtrans sent them (gross_amount is the string, e.g. "10800.00").
+// fields are used exactly as Midtrans sent them (gross_amount is the string, e.g. "20000.00").
 export async function verifyNotification(
   n: { order_id: string; status_code: string; gross_amount: string; signature_key: string },
   serverKey: string,

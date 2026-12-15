@@ -6,6 +6,7 @@ import type { Job, JobStatus } from '../../core/feed/types'
 import { initialsOf, jobMeta, scoreTier, SOURCE_NAMES } from '../../core/feed/view'
 import { Button } from '../../ui/primitives/Button'
 import { AppStatusBadge } from './AppStatusBadge'
+import { capabilities } from '../../platform/capabilities'
 import { DocChip } from '../../ui/primitives/DocChip'
 import { GateNote } from './LoginGate'
 import type { AiAvailability } from './useAccess'
@@ -216,7 +217,7 @@ export function JobCard({
         )}
         {previewing && <GateNote id={gateId} ai={ai} />}
         <div className="mt-3.5 flex flex-wrap items-center gap-2">
-          <Button disabled={previewing} aria-describedby={previewing ? gateId : undefined} onClick={() => onOpen(job)}>Buka &amp; isi</Button>
+          <Button disabled={previewing} aria-describedby={previewing ? gateId : undefined} onClick={() => onOpen(job)}>{capabilities.extension ? 'Buka & isi' : 'Buka'}</Button>
           {application ? (
             <Button variant="secondary" disabled={previewing} aria-describedby={previewing ? gateId : undefined} onClick={() => onOpenApplication(application.id)}>
               <FileText size={16} strokeWidth={2} aria-hidden="true" />

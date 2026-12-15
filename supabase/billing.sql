@@ -12,8 +12,8 @@ create table if not exists public.packages (
 );
 
 insert into public.packages (id, price_idr, credits, active) values
-  ('basic', 10800, 50, true)
-on conflict (id) do nothing;
+  ('basic', 20000, 50, true)
+on conflict (id) do update set price_idr = excluded.price_idr, credits = excluded.credits;
 
 -- accounts: one balance per user. credits_expire_at covers the WHOLE balance.
 create table if not exists public.accounts (
@@ -67,6 +67,19 @@ create table if not exists public.credit_ledger (
   created_at timestamptz not null default now()
 );
 
+-- trial_grants: one row per email that ever got the trial. Kept after account deletion (it has no user_id), so deleting
+-- the account and signing up again with the same email gives no second trial, and the trial quota counts from here.
+-- Holds only a SHA-256 of the normalised email (see trial_email_key), never the address.
+-- in_quota false: a trial given before the quota existed (the backfill below); it still blocks a second trial for that
+-- email but does not use up the quota.
+create table if not exists public.trial_grants (
+  email_key text primary key,
+  granted_at timestamptz not null default now(),
+  in_quota boolean not null default true
+);
+alter table public.trial_grants add column if not exists in_quota boolean not null default true;
+create index if not exists trial_grants_granted_idx on public.trial_grants (granted_at);
+
 -- Indexes for the foreign keys that account deletion nulls out, and for the guard and the reaper.
 create index if not exists purchases_user_idx on public.purchases (user_id, status);
 create index if not exists generations_user_idx on public.generations (user_id, created_at);
@@ -81,6 +94,7 @@ alter table public.accounts enable row level security;
 alter table public.purchases enable row level security;
 alter table public.generations enable row level security;
 alter table public.credit_ledger enable row level security;
+alter table public.trial_grants enable row level security;
 
 drop policy if exists "packages: select" on public.packages;
 drop policy if exists "own rows: select" on public.accounts;
@@ -104,20 +118,75 @@ revoke all on public.accounts from anon, authenticated;
 revoke all on public.purchases from anon, authenticated;
 revoke all on public.generations from anon, authenticated;
 revoke all on public.credit_ledger from anon, authenticated;
+revoke all on public.trial_grants from anon, authenticated;
 grant select on public.packages to anon, authenticated;
 grant select on public.accounts to authenticated;
 grant select on public.purchases to authenticated;
 grant select on public.generations to authenticated;
 grant select on public.credit_ledger to authenticated;
+-- The Edge Functions read the balance straight from accounts (generate, after a refused reserve). New Supabase projects
+-- no longer grant tables to service_role by default, so this is spelled out. Writes still go only through the functions.
+grant select on public.accounts to service_role;
 
--- ensure_account: called by the signed-in user. Creates their account row and, once per account,
--- gives 3 trial credits valid for a year, unless 30 trials were already given today (Jakarta time).
+-- trial_email_key: the email as one person, hashed. Lower case, without a +tag, for Gmail without dots (Gmail delivers
+-- a.b+x@gmail.com to ab@gmail.com), and for Yahoo without a -keyword (base-keyword@yahoo.com is a disposable address of base).
+-- Null when there is no usable email, or when the provider is not one of the big free ones below: throwaway inboxes and own
+-- domains give anyone endless addresses, so they get no trial (security audit M2, 2026-12-15). They can still sign up and buy.
+create or replace function public.trial_email_key(p_email text) returns text
+language plpgsql immutable security definer set search_path = '' as $$
+declare
+  v_email text := lower(trim(p_email));
+  v_local text;
+  v_domain text;
+begin
+  if v_email is null or v_email !~ '^[^@]+@[^@]+$' then
+    return null;
+  end if;
+  v_local := split_part(split_part(v_email, '@', 1), '+', 1);
+  v_domain := split_part(v_email, '@', 2);
+  if v_domain not in (
+    'gmail.com', 'googlemail.com',
+    'yahoo.com', 'yahoo.co.id', 'ymail.com', 'rocketmail.com',
+    'outlook.com', 'outlook.co.id', 'hotmail.com', 'live.com', 'msn.com',
+    'icloud.com', 'me.com', 'mac.com'
+  ) then
+    return null;
+  end if;
+  if v_domain in ('gmail.com', 'googlemail.com') then
+    v_local := replace(v_local, '.', '');
+    v_domain := 'gmail.com';
+  end if;
+  if v_domain in ('yahoo.com', 'yahoo.co.id', 'ymail.com', 'rocketmail.com') then
+    v_local := split_part(v_local, '-', 1);
+  end if;
+  if v_local = '' then
+    return null;
+  end if;
+  return encode(sha256(convert_to(v_local || '@' || v_domain, 'UTF8')), 'hex');
+end;
+$$;
+
+-- Trials given before trial_grants existed. Safe to run again.
+insert into public.trial_grants (email_key, granted_at, in_quota)
+select public.trial_email_key(u.email), min(a.trial_granted_at), false
+  from public.accounts a join auth.users u on u.id = a.user_id
+  where a.trial_granted_at is not null and public.trial_email_key(u.email) is not null
+  group by 1
+on conflict (email_key) do nothing;
+
+-- ensure_account: called by the signed-in user. Creates their account row and gives 20 trial credits valid for a year,
+-- once per email (trial_grants, which outlives the account), to the first 20 emails only (in total, not per day), and only
+-- for the providers trial_email_key accepts.
+-- Raise v_trial_quota to open a new round.
 create or replace function public.ensure_account() returns public.accounts
 language plpgsql security definer set search_path = '' as $$
 declare
   v_user uuid := (select auth.uid());
   v_acct public.accounts;
   v_given integer;
+  v_key text;
+  v_trial_credits constant integer := 20;
+  v_trial_quota constant integer := 20;
 begin
   if v_user is null then
     raise exception 'unauthenticated' using errcode = '28000';
@@ -127,18 +196,22 @@ begin
   select * into v_acct from public.accounts where user_id = v_user for update;
 
   if v_acct.trial_granted_at is null then
-    -- One lock for the daily quota, so concurrent sign-ups cannot all slip under the cap.
+    select public.trial_email_key(u.email) into v_key from auth.users u where u.id = v_user;
+  end if;
+
+  if v_key is not null then
+    -- One lock for the quota and the email check, so concurrent sign-ups cannot all slip through.
     perform pg_advisory_xact_lock(hashtext('billing.trial-quota'));
-    select count(*) into v_given from public.accounts
-      where (trial_granted_at at time zone 'Asia/Jakarta')::date = (now() at time zone 'Asia/Jakarta')::date;
-    if v_given < 30 then
+    select count(*) into v_given from public.trial_grants where in_quota;
+    if v_given < v_trial_quota and not exists (select 1 from public.trial_grants where email_key = v_key) then
+      insert into public.trial_grants (email_key) values (v_key);
       update public.accounts
-        set credits = credits + 3,
+        set credits = credits + v_trial_credits,
             trial_granted_at = now(),
             credits_expire_at = greatest(coalesce(credits_expire_at, now()), now() + interval '1 year')
         where user_id = v_user
         returning * into v_acct;
-      insert into public.credit_ledger (user_id, delta, reason) values (v_user, 3, 'trial');
+      insert into public.credit_ledger (user_id, delta, reason) values (v_user, v_trial_credits, 'trial');
     end if;
   end if;
 
@@ -221,24 +294,48 @@ begin
 end;
 $$;
 
--- ai_guard: checked before reserve_credits. 'budget' = this month's AI spend (all users, Jakarta calendar
--- month) reached the ceiling; 'rate-limit' = this user made p_rate or more calls in the last hour.
+-- ai_guard: checked before reserve_credits, in this order:
+--   'budget'       this month's AI spend (all users, Jakarta calendar month) reached the ceiling;
+--   'budget-free'  the caller never paid, and what accounts that never paid spent this month reached 30% of the ceiling,
+--                  so trials alone can never use up what paying users need;
+--   'rate-limit'   this user made p_rate or more calls in the last hour;
+--   'refund-limit' this user had 3 or more refunded calls in the last hour. A refund gives the credit back but the AI
+--                  was still paid for, so failing calls cannot be retried without end.
 create or replace function public.ai_guard(p_user uuid, p_budget_usd numeric, p_rate integer) returns text
 language plpgsql security definer set search_path = '' as $$
 declare
   v_month_start timestamptz := date_trunc('month', now() at time zone 'Asia/Jakarta') at time zone 'Asia/Jakarta';
+  v_free_share constant numeric := 0.3;
+  v_refund_limit constant integer := 3;
   v_spent numeric;
+  v_free_spent numeric;
+  v_paid boolean;
   v_recent integer;
+  v_refunds integer;
 begin
   select coalesce(sum(cost_usd), 0) into v_spent from public.generations where created_at >= v_month_start;
   if v_spent >= p_budget_usd then
     return 'budget';
   end if;
 
-  select count(*) into v_recent from public.generations
+  select exists (select 1 from public.accounts where user_id = p_user and unlocked_at is not null) into v_paid;
+  if not v_paid then
+    -- A deleted account (user_id null) counts as one that never paid.
+    select coalesce(sum(g.cost_usd), 0) into v_free_spent
+      from public.generations g left join public.accounts a on a.user_id = g.user_id
+      where g.created_at >= v_month_start and a.unlocked_at is null;
+    if v_free_spent >= p_budget_usd * v_free_share then
+      return 'budget-free';
+    end if;
+  end if;
+
+  select count(*), count(*) filter (where status = 'refunded') into v_recent, v_refunds from public.generations
     where user_id = p_user and created_at > now() - interval '1 hour';
   if v_recent >= p_rate then
     return 'rate-limit';
+  end if;
+  if v_refunds >= v_refund_limit then
+    return 'refund-limit';
   end if;
 
   return 'ok';
@@ -409,6 +506,7 @@ begin
 end;
 $$;
 
+revoke all on function public.trial_email_key(text) from public, anon, authenticated;
 revoke all on function public.ensure_account() from public, anon;
 grant execute on function public.ensure_account() to authenticated;
 
