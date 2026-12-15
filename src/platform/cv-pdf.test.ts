@@ -82,13 +82,14 @@ describe('renderCvPdf (FR-42)', () => {
 })
 
 describe('downloadCv', () => {
-  async function seed(cv = true) {
+  async function seed(cv = true, lang?: 'id') {
     await saveProfile(SAMPLE_WEB_DEV)
     const doc: TailoredCv = {
       id: 'cv-1', applicationId: 'app-1', createdAt: AT, profileHash: profileHash(SAMPLE_WEB_DEV),
       skills: ['React', 'TypeScript'], experience: [{ sourceId: 'exp-a1', bullets: ['Membangun dashboard pelanggan dengan React dan TypeScript.'] }], education: ['edu-a1'],
       coverage: { required: ['React'], covered: ['React'], missing: [] }, edited: false,
       aiVersion: { skills: ['React', 'TypeScript'], experience: [{ sourceId: 'exp-a1', bullets: ['Membangun dashboard pelanggan dengan React dan TypeScript.'] }], education: ['edu-a1'] },
+      ...(lang && { lang }),
     }
     const app: Application = {
       id: 'app-1', jobId: 'j1', status: 'draft', cvId: cv ? 'cv-1' : null, letterId: null, followUpAt: null, notes: '', createdAt: AT, updatedAt: AT,
@@ -107,6 +108,15 @@ describe('downloadCv', () => {
     expect(text).toContain('Aug 2023 – present')
     expect(text).not.toContain('Pengalaman Kerja')
     expect(text).not.toContain('sekarang')
+  })
+
+  it('writes an Indonesian CV with Indonesian headings and dates when that was picked', async () => {
+    await seed(true, 'id')
+    const delivered: Uint8Array[] = []
+    await downloadCv('app-1', { now: NOW, deliver: (_name, bytes) => void delivered.push(bytes) })
+    const text = await textOf(delivered[0]!)
+    expect(text).toContain('Pengalaman Kerja')
+    expect(text).not.toContain('Work Experience')
   })
 
   it('hands over a PDF named for the company and notes the download in the history', async () => {

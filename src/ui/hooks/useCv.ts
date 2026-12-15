@@ -4,7 +4,7 @@ import { createAutosaver } from '../../core/profile/autosave'
 import { cvToText } from '../../core/tailor/cv-text'
 import { cvParts } from '../../core/tailor/edit'
 import { assemble } from '../../core/tailor/grounded'
-import { CV_LANG } from '../../core/tailor/language'
+import { CV_LANG, cvLang, type Lang } from '../../core/tailor/language'
 import { describeReplaced } from '../../core/tailor/pdf-layout'
 import type { Profile } from '../../core/profile/types'
 import type { CvParts } from '../../core/tailor/diff'
@@ -43,6 +43,8 @@ export function useCv(application: Application | undefined, onLink: (link: Link)
   // The balance as last seen (a cache the server keeps current), and the line after a paid CV. Server build only.
   const [balance, setBalance] = useState<number | null>(null)
   const [done, setDone] = useState<string | null>(null)
+  // The language picked on the tab; until then, the CV's own (or English for a new one).
+  const [pickedLang, setPickedLang] = useState<Lang | undefined>()
 
   const id = application?.id
   const cvId = application?.cvId ?? null
@@ -60,7 +62,11 @@ export function useCv(application: Application | undefined, onLink: (link: Link)
     void refresh()
   }, [refresh, text, where])
   // Another application starts without the last one's "CV siap".
-  useEffect(() => setDone(null), [id])
+  useEffect(() => {
+    setDone(null)
+    setPickedLang(undefined)
+  }, [id])
+  const lang = pickedLang ?? (cv ? cvLang(cv) : CV_LANG)
   // The daily count and the key live elsewhere; a change to the applications is the moment this page re-reads them.
   useEffect(() => watchApplications(() => void refresh()), [refresh])
   useEffect(() => {
@@ -77,7 +83,7 @@ export function useCv(application: Application | undefined, onLink: (link: Link)
       setNotice(null)
       setDone(null)
       try {
-        const result = await buildCv(id, { acknowledged })
+        const result = await buildCv(id, { acknowledged, lang })
         if (result.ok) {
           setMessage(result.note)
           // A fallback CV is not charged, so there is nothing to report spent.
@@ -93,7 +99,7 @@ export function useCv(application: Application | undefined, onLink: (link: Link)
         account?.onSpent()
       }
     },
-    [id, refresh, account],
+    [id, lang, refresh, account],
   )
 
   // Edits are saved after a short pause, like the notes; the page reads the CV again once saved so the Diedit mark shows.
@@ -141,7 +147,7 @@ export function useCv(application: Application | undefined, onLink: (link: Link)
   const copyCv = useCallback(async () => {
     if (!cv || !profile) return
     const doc = assemble(profile, cvParts(cv), cv.order)
-    const copied = await copyText(cvToText(doc, CV_LANG))
+    const copied = await copyText(cvToText(doc, cvLang(cv)))
     setDownloadNote(copied ? 'Teks CV disalin.' : 'Teks CV tidak bisa disalin otomatis. Pilih teks di halaman ini lalu salin.')
   }, [cv, profile])
 
@@ -158,5 +164,7 @@ export function useCv(application: Application | undefined, onLink: (link: Link)
     onDownload: () => void download(),
     onDownloadWord: () => void download('docx'),
     onCopyText: () => void copyCv(),
+    lang,
+    onLang: setPickedLang,
   }
 }

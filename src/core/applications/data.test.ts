@@ -37,6 +37,15 @@ describe('normalizeApplicationData and the CV order', () => {
     expect(normalizeApplicationData(rawCv('zig-zag')).cvs[0]).not.toHaveProperty('order')
     expect(normalizeApplicationData(rawCv(undefined)).cvs[0]).not.toHaveProperty('order')
   })
+
+  // A CV made before the language choice is in English; only Indonesian is stored, like the order.
+  it('keeps an Indonesian CV, and reads anything else as English', () => {
+    const withLang = (lang: unknown) => normalizeApplicationData({ applications: [app('a')], letters: [], cvs: [{ ...cv('cv-1', 'a'), lang }] }).cvs[0]
+    expect(withLang('id')?.lang).toBe('id')
+    expect(withLang('en')).not.toHaveProperty('lang')
+    expect(withLang(undefined)).not.toHaveProperty('lang')
+    expect(withLang('fr')).not.toHaveProperty('lang')
+  })
 })
 
 describe('normalizeApplicationData', () => {

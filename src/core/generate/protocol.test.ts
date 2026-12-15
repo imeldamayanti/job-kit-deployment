@@ -14,7 +14,7 @@ const scoreJob = (id: string) => ({
   id, title: 'Frontend', company: 'Acme', location: 'Remote', workplace: 'remote', level: '', contract: '', salary: '', experience: '', description: 'React',
 })
 
-const cv = { kind: 'cv', job: { title: 'Frontend Engineer', description: 'Kami mencari engineer React.' }, payload }
+const cv = { kind: 'cv', job: { title: 'Frontend Engineer', description: 'Kami mencari engineer React.' }, payload, lang: 'id' }
 const letter = { kind: 'letter', job: { title: 'Frontend Engineer', company: 'Acme', description: 'Kami mencari engineer React.' }, payload, lang: 'en', tone: 'formal' }
 const score = { kind: 'score', summary, jobs: [scoreJob('a'), scoreJob('b')] }
 
@@ -33,6 +33,14 @@ describe('validateRequest', () => {
       expect(result.ok).toBe(true)
       if (result.ok) expect(result.request).toEqual(body)
     }
+  })
+
+  // An extension built before the CV had a language choice sends none: its CV stays in English.
+  it('reads a CV without a language as English, and refuses an unknown one', () => {
+    const { lang: _lang, ...old } = cv
+    const result = validateRequest(old)
+    expect(result.ok && result.request.kind === 'cv' && result.request.lang).toBe('en')
+    expect(validateRequest({ ...cv, lang: 'fr' })).toEqual({ ok: false, message: 'Bahasa CV tidak dikenal.' })
   })
 
   it('drops fields it does not know, so nothing free-form reaches the prompt', () => {

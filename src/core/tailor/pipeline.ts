@@ -8,7 +8,8 @@ import { assemble, validateGrounded, violationMessage } from './grounded'
 import { profileHash } from './hash'
 import { parseOutput } from './parse'
 import { pseudonymize } from './privacy'
-import { CV_SYSTEM, cvUserPrompt } from './prompt'
+import { cvSystem, cvUserPrompt } from './prompt'
+import { CV_LANG, type Lang } from './language'
 import type { TailorOutput, Violation } from './types'
 
 export type TailorInput = {
@@ -17,6 +18,8 @@ export type TailorInput = {
   now: Date
   newId: () => string
   maxTokens?: number
+  // The CV's language, picked on the CV tab. English when left out.
+  lang?: Lang
 } & AiSource
 
 // Where the AI answer comes from: the person's own provider, or the server (`remote`), which holds the key and the model.
@@ -87,15 +90,15 @@ export type TailorSuccess = { ok: true; cv: TailoredCv; usage: AiUsage; fallback
 // reject what the Profile does not support → coverage → CV. Only the AI's wording is kept; titles, companies, schools
 // and dates come from the Profile.
 export async function tailorCv(input: TailorInput): Promise<TailorSuccess | TailorFailure> {
-  const { profile, application, now, newId, maxTokens = 3000 } = input
+  const { profile, application, now, newId, maxTokens = 3000, lang = CV_LANG } = input
   const { title, description } = application.job
   if (description.trim() === '') return { ok: false, reason: 'no-text', message: 'Tempel teks lowongan dulu.', usage: NO_TOKENS }
 
   const hidden = pseudonymize(profile)
   const reply = await askForDocument(
     input,
-    { system: CV_SYSTEM, user: cvUserPrompt({ title, description }, hidden.payload), maxTokens },
-    { kind: 'cv', job: { title, description }, payload: hidden.payload },
+    { system: cvSystem(lang), user: cvUserPrompt({ title, description }, hidden.payload), maxTokens },
+    { kind: 'cv', job: { title, description }, payload: hidden.payload, lang },
   )
   if (!reply.ok) return reply.failure
   const usage = reply.usage
@@ -123,6 +126,7 @@ export async function tailorCv(input: TailorInput): Promise<TailorSuccess | Tail
     edited: false,
     ...parts,
     aiVersion: structuredClone(parts),
+    ...(lang === 'id' && { lang: 'id' as const }),
   }
   return { ok: true, cv, usage, fallback }
 }

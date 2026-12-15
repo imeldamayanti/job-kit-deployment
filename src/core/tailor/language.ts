@@ -21,9 +21,12 @@ export function detectLanguage(text: string): Lang {
   return en > id ? 'en' : 'id'
 }
 
-// The CV is always in English: headings, dates and the AI's bullets, whatever language the posting or the Profile is in.
+// The CV is in English unless the person picks Indonesia on the CV tab: headings, dates and the AI's bullets alike.
 // (The cover letter still follows the posting, through detectLanguage.)
 export const CV_LANG: Lang = 'en'
+
+// The language of a stored CV: Indonesian when the person picked it, otherwise the default.
+export const cvLang = (cv: { lang?: 'id' }): Lang => cv.lang ?? CV_LANG
 
 // The section names of a CV in the language of its text.
 export const CV_LABELS: Record<Lang, { skills: string; experience: string; education: string; projects: string; certifications: string; gpa: string; publication: string; achievements: string; now: string }> = {

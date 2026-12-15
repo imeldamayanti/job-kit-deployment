@@ -406,7 +406,7 @@ Semua tes: **2409 lulus**, 0 gagal, typecheck bersih. Dideploy ke `jobkit-id.pag
 
 ### 5.3 Perlu keputusan PIC
 
-- **CV dan surat default bahasa Inggris.** Disengaja di kode (`CV_LANG = 'en'`, commit 97ffb37). Uji dengan profil dan lowongan berbahasa Indonesia menghasilkan CV dan surat bahasa Inggris. Surat bisa diganti ke Indonesia dengan satu klik; CV tidak punya pilihan bahasa. Untuk pengguna Indonesia yang melamar lowongan lokal, ini kemungkinan besar mengejutkan.
+- **CV dan surat default bahasa Inggris.** Keputusan PIC: pengguna bisa memilih. Tab CV kini punya pilihan **Bahasa CV: Indonesia / English** seperti tab Surat (default tetap English). Pilihan dikirim ke server (`generate` menerima `lang`; extension lama tanpa `lang` tetap dapat English), disimpan di CV (`lang: 'id'`), dan dipakai untuk butir, judul section, tanggal, PDF, Word, dan Salin teks. Diuji live: Buat ulang dengan Indonesia menghasilkan butir bahasa Indonesia, kredit 17 → 16. Selesai.
 - **Lowongan hasil Impor berlabel "JobStreet".** File impor tanpa `source` dicatat sebagai JobStreet; tampil "PT Contoh Dagang · JobStreet" padahal bukan dari JobStreet.
 - **Pesan sukses Impor berwarna oranye** seperti peringatan.
 

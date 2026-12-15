@@ -8,7 +8,7 @@ import { letterSystem, letterUserPrompt } from '../core/letters/prompt'
 import { validateGrounded } from '../core/tailor/grounded'
 import { parseOutput } from '../core/tailor/parse'
 import { nothingWritten, ungroundedMessage } from '../core/tailor/pipeline'
-import { CV_SYSTEM, cvUserPrompt } from '../core/tailor/prompt'
+import { cvSystem, cvUserPrompt } from '../core/tailor/prompt'
 import type { Violation } from '../core/tailor/types'
 import type { Complete, Db, ServerEnv } from './ports'
 
@@ -74,7 +74,7 @@ const ungrounded = (usage: AiUsage, violations: Violation[]) =>
 async function writeCv(request: CvRequest, complete: Complete, report: GenerateDeps['report']): Promise<Outcome> {
   let reply: Awaited<ReturnType<Complete>>
   try {
-    reply = await complete(CV_SYSTEM, cvUserPrompt(request.job, request.payload), MAX_TOKENS.cv)
+    reply = await complete(cvSystem(request.lang), cvUserPrompt(request.job, request.payload), MAX_TOKENS.cv)
   } catch (error) {
     report?.('model', error)
     return aiFailed(NONE)

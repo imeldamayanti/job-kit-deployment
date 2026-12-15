@@ -82,7 +82,7 @@ beforeEach(async () => {
 })
 
 describe('remoteDocument', () => {
-  const request = { kind: 'cv' as const, job: { title: 'T', description: 'D' }, payload: { skills: [], experience: [], education: [] } }
+  const request = { kind: 'cv' as const, job: { title: 'T', description: 'D' }, payload: { skills: [], experience: [], education: [] }, lang: 'en' as const }
 
   it('returns the text and usage, and keeps the cached balance in step with the server', async () => {
     generate.mockResolvedValue(ok('jawaban', 41))

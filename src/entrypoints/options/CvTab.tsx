@@ -4,9 +4,12 @@ import { formatShortDate } from '../../core/applications/view'
 import type { Profile } from '../../core/profile/types'
 import type { CvParts } from '../../core/tailor/diff'
 import { cvParts, overwritesEdits } from '../../core/tailor/edit'
+import { LANG_LABEL } from '../../core/letters/language'
+import { cvLang, type Lang } from '../../core/tailor/language'
 import type { CvOrder } from '../../core/tailor/types'
 import type { CvView } from '../../core/tailor/view'
 import { Button } from '../../ui/primitives/Button'
+import { FilterChip } from '../../ui/primitives/FilterChip'
 import { WorkingMascot } from '../../ui/mascot/WorkingMascot'
 import { Select } from '../../ui/primitives/Select'
 import { TextArea } from '../../ui/primitives/TextArea'
@@ -36,6 +39,28 @@ export type CvTabState = CvView & {
   credit?: CreditCost
   // After a CV was made and paid for: "CV siap. 1 kredit terpakai, sisa 41."
   done?: string | null
+  // The language the next Buat CV or Buat ulang writes in (English unless the person picks Indonesia).
+  lang?: Lang
+  onLang?: (lang: Lang) => void
+}
+
+const CV_LANGS: Lang[] = ['id', 'en']
+
+// Indonesia or English, like the letter's choice. On a made CV, a different pick waits for Buat ulang and says so.
+function LangChoice({ lang, onLang, cv }: { lang?: Lang; onLang?: (lang: Lang) => void; cv: CvView['cv'] }) {
+  if (!lang || !onLang) return null
+  const pending = cv !== null && cvLang(cv) !== lang
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <span className="text-[12px] text-text-secondary">Bahasa CV</span>
+      <div role="group" aria-label="Bahasa CV" className="flex gap-2">
+        {CV_LANGS.map((item) => (
+          <FilterChip key={item} selected={lang === item} onClick={() => onLang(item)}>{LANG_LABEL[item]}</FilterChip>
+        ))}
+      </div>
+      {pending && <span className="text-[12px] text-text-secondary">Dipakai saat Buat ulang.</span>}
+    </div>
+  )
 }
 
 const LINK_LABEL: Record<CvLink, string> = { settings: 'Buka Atur Lowongan', profile: 'Ke Profile', description: 'Tempel teks lowongan', none: '' }
@@ -119,7 +144,7 @@ function Editor({ draft, profile, onChange }: { draft: CvParts; profile: Profile
 
 export function CvTab({
   cv, availability, busy, message, rejected, notice, stale, profile, downloading, downloadError, downloadNote,
-  onCreate, onContinue, onDismissNotice, onLink, onEdit, onRestore, onOrder, onDownload, onDownloadWord, onCopyText, credit, done = null,
+  onCreate, onContinue, onDismissNotice, onLink, onEdit, onRestore, onOrder, onDownload, onDownloadWord, onCopyText, credit, done = null, lang, onLang,
 }: CvTabState) {
   const [editing, setEditing] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -240,6 +265,7 @@ export function CvTab({
       <div className="flex flex-col gap-4">
         {notices}
         <Empty mascot="neutral" title="CV untuk lowongan ini belum dibuat" body="job-kit menyusun CV dari Profile dan requirement lowongan. Tidak ada yang dikarang.">
+          <LangChoice lang={lang} onLang={onLang} cv={cv} />
           {create('Buat CV')}
           <Balance credit={credit} />
         </Empty>
@@ -352,6 +378,7 @@ export function CvTab({
             <option value="experience-first">Pengalaman dulu</option>
           </Select>
         </div>
+        <LangChoice lang={lang} onLang={onLang} cv={cv} />
         <div className="flex flex-wrap items-center gap-2">
           <Button onClick={onDownload} disabled={downloading}>
             <Download size={15} strokeWidth={2} aria-hidden="true" />

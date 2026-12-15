@@ -72,6 +72,7 @@ function normalizeCv(raw: Loose): TailoredCv | null {
     aiVersion: isRecord(raw.aiVersion) ? cvParts(raw.aiVersion) : parts,
     // Only the non-default order is kept; anything else reads as education first.
     ...(raw.order === 'experience-first' && { order: 'experience-first' as const }),
+    ...(raw.lang === 'id' && { lang: 'id' as const }),
   }
 }
 

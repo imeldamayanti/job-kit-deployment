@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AiError } from '../core/ai/errors'
 import { SCORE_SYSTEM, scorePrompt, type ProfileSummary } from '../core/ai/score'
-import { CV_SYSTEM, cvUserPrompt } from '../core/tailor/prompt'
+import { CV_SYSTEM, cvSystem, cvUserPrompt } from '../core/tailor/prompt'
 import { letterSystem, letterUserPrompt } from '../core/letters/prompt'
 import type { GenerateResponse, ScoreJob } from '../core/generate/protocol'
 import { handleGenerate } from './generate'
@@ -126,6 +126,12 @@ describe('before any credit moves', () => {
 })
 
 describe('cv', () => {
+  it('writes the CV in the language the person picked', async () => {
+    const deps = fakes({ replies: [goodCv] })
+    await run({ ...cvBody, lang: 'id' }, deps)
+    expect(deps.calls.prompts[0]?.system).toBe(cvSystem('id'))
+  })
+
   it('reserves one credit, charges on success and returns the model text', async () => {
     const deps = fakes({ replies: [goodCv] })
     const { status, body } = await run(cvBody, deps)
