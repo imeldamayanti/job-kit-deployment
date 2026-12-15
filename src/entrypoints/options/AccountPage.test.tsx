@@ -217,7 +217,7 @@ describe('AccountPage: credit balance and history (mockup S13)', () => {
     expect(text).toContain('Saldo kredit')
     expect(text).toContain('42kredit')
     expect(text).toContain('Hangus pada 19 Nov 2027, 1 tahun sejak pembelian terakhir')
-    expect(text).toContain('Paket 50 kredit, Rp10.800, sudah termasuk semua biaya. 1 CV = 1 kredit, 1 surat = 1 kredit, nilai 10 lowongan = 1 kredit. Kredit tidak bisa diuangkan.')
+    expect(text).toContain('Paket 50 kredit, Rp20.000, sudah termasuk semua biaya. 1 CV = 1 kredit, 1 surat = 1 kredit, nilai 10 lowongan = 1 kredit. Kredit tidak bisa diuangkan.')
     expect(text).not.toContain('hari lagi')
   })
 
@@ -262,7 +262,7 @@ describe('AccountPage: credit balance and history (mockup S13)', () => {
     expect(lines[2]).toContain('+1')
     expect(lines[3]).toContain('18 Des 2025')
     expect(lines[3]).toContain('Pembelian')
-    expect(lines[3]).toContain('Paket 50 kredit · Rp10.800')
+    expect(lines[3]).toContain('Paket 50 kredit · Rp20.000')
     expect(lines[3]).toContain('+50')
     expect(lines[4]).toContain('Percobaan gratis')
     expect(lines[4]).toContain('+3')

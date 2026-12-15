@@ -91,14 +91,14 @@ describe('createDb', () => {
   })
   describe('payments', () => {
     const PURCHASE = '22222222-2222-2222-2222-222222222222'
-    const purchaseRow = { id: PURCHASE, user_id: USER, package_id: 'basic', amount_idr: 10800, credits: 50, status: 'pending', gateway_reference: null, qr_url: null, expires_at: '2026-11-19T10:30:00+00:00', paid_at: null, created_at: '2026-11-19T10:00:00+00:00' }
+    const purchaseRow = { id: PURCHASE, user_id: USER, package_id: 'basic', amount_idr: 20000, credits: 50, status: 'pending', gateway_reference: null, qr_url: null, expires_at: '2026-11-19T10:30:00+00:00', paid_at: null, created_at: '2026-11-19T10:00:00+00:00' }
 
     it('createPurchase calls create_purchase and maps the row', async () => {
       const { seen, fetchImpl } = spy(() => json(purchaseRow))
       const purchase = await createDb('https://p.test', 'k', fetchImpl).createPurchase(USER, 'basic')
       expect(seen[0]?.url).toBe('https://p.test/rest/v1/rpc/create_purchase')
       expect(body(seen[0])).toEqual({ p_user: USER, p_package: 'basic' })
-      expect(purchase).toEqual({ id: PURCHASE, status: 'pending', amountIdr: 10800, credits: 50, qrUrl: null, expiresAt: '2026-11-19T10:30:00+00:00' })
+      expect(purchase).toEqual({ id: PURCHASE, status: 'pending', amountIdr: 20000, credits: 50, qrUrl: null, expiresAt: '2026-11-19T10:30:00+00:00' })
     })
 
     it('createPurchase keeps the qr_url of a purchase that already has one', async () => {
@@ -106,7 +106,7 @@ describe('createDb', () => {
       expect((await createDb('https://p.test', 'k', fetchImpl).createPurchase(USER, 'basic')).qrUrl).toBe('https://api.midtrans.com/v2/qris/1/qr-code')
     })
 
-    it.each([[{ ...purchaseRow, id: undefined }], [{ ...purchaseRow, amount_idr: '10800' }], [null], [[]]])('createPurchase throws on a row it cannot read (%j)', async (row) => {
+    it.each([[{ ...purchaseRow, id: undefined }], [{ ...purchaseRow, amount_idr: '20000' }], [null], [[]]])('createPurchase throws on a row it cannot read (%j)', async (row) => {
       const { fetchImpl } = spy(() => json(row))
       await expect(createDb('https://p.test', 'k', fetchImpl).createPurchase(USER, 'basic')).rejects.toThrow()
     })
@@ -133,14 +133,14 @@ describe('createDb', () => {
     })
 
     it('applyPayment passes the duplicate answer through', async () => {
-      expect(await createDb('https://p.test', 'k', spy(() => json('duplicate')).fetchImpl).applyPayment(PURCHASE, 'mt-2', 'PAID', 10800)).toBe('duplicate')
+      expect(await createDb('https://p.test', 'k', spy(() => json('duplicate')).fetchImpl).applyPayment(PURCHASE, 'mt-2', 'PAID', 20000)).toBe('duplicate')
     })
 
     it('applyPayment returns the final status', async () => {
       const { seen, fetchImpl } = spy(() => json('paid'))
-      expect(await createDb('https://p.test', 'k', fetchImpl).applyPayment(PURCHASE, 'mt-1', 'PAID', 10800)).toBe('paid')
+      expect(await createDb('https://p.test', 'k', fetchImpl).applyPayment(PURCHASE, 'mt-1', 'PAID', 20000)).toBe('paid')
       expect(seen[0]?.url).toBe('https://p.test/rest/v1/rpc/apply_payment')
-      expect(body(seen[0])).toEqual({ p_purchase: PURCHASE, p_reference: 'mt-1', p_status: 'PAID', p_amount: 10800 })
+      expect(body(seen[0])).toEqual({ p_purchase: PURCHASE, p_reference: 'mt-1', p_status: 'PAID', p_amount: 20000 })
     })
 
     it('applyPayment maps not_found to the answer "not_found"', async () => {

@@ -74,7 +74,7 @@ export function SidebarAccount({
   const warn = expiryWarning(status, now)
   const date = status.expiresAt ? formatExpiry(status.expiresAt) : ''
   const note = out
-    ? `${status.trialGranted && !status.paid ? 'Percobaanmu habis' : 'Kreditmu habis'}. Hanya AI yang berhenti; halaman dan datamu tetap terbuka.`
+    ? `${status.paid ? 'Kreditmu habis' : status.trialGranted ? 'Percobaanmu habis' : 'Kredit gratis sudah habis'}. Hanya AI yang berhenti; halaman dan datamu tetap terbuka.`
     : !status.paid
       ? 'Percobaan gratis. Habis, hanya AI yang berhenti.'
       : warn || date === ''

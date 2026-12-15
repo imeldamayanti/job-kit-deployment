@@ -6,7 +6,7 @@ import { createQris, mapStatus, midtransBase, orderIdFor, sha512Hex, verifyNotif
 const ENV: MidtransEnv = { serverKey: 'SB-Mid-server-test', mode: 'sandbox' }
 const PURCHASE = '22222222-2222-2222-2222-222222222222'
 const NOW = Date.parse('2026-11-19T10:00:00.000Z')
-const input = { orderId: `${PURCHASE}_abc`, amount: 10800, email: 'budi.santoso@example.com', expiresAt: new Date(NOW + 30 * 60_000) }
+const input = { orderId: `${PURCHASE}_abc`, amount: 20000, email: 'budi.santoso@example.com', expiresAt: new Date(NOW + 30 * 60_000) }
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 const spy = (respond: () => Response | Promise<Response>) => {
@@ -19,7 +19,7 @@ const ok = {
   status_message: 'QRIS transaction is created',
   transaction_id: 'b1f1-uuid',
   order_id: input.orderId,
-  gross_amount: '10800.00',
+  gross_amount: '20000.00',
   payment_type: 'qris',
   transaction_status: 'pending',
   actions: [
@@ -48,13 +48,13 @@ describe('orderIdFor', () => {
 })
 
 describe('sha512Hex', () => {
-  it.each(['', 'abc', 'order-1200' + '10800.00' + 'SB-Mid-server-test', 'kunci-ü ✓ Rp10.800'])('matches node:crypto for %j', async (message) => {
+  it.each(['', 'abc', 'order-1200' + '20000.00' + 'SB-Mid-server-test', 'kunci-ü ✓ Rp20.000'])('matches node:crypto for %j', async (message) => {
     expect(await sha512Hex(message)).toBe(createHash('sha512').update(message).digest('hex'))
   })
 })
 
 describe('verifyNotification', () => {
-  const base = { order_id: `${PURCHASE}_abc`, status_code: '200', gross_amount: '10800.00' }
+  const base = { order_id: `${PURCHASE}_abc`, status_code: '200', gross_amount: '20000.00' }
   const signature = (serverKey: string, n = base) => createHash('sha512').update(n.order_id + n.status_code + n.gross_amount + serverKey).digest('hex')
   const notification = { ...base, signature_key: signature('SB-Mid-server-test') }
 
@@ -118,7 +118,7 @@ describe('createQris', () => {
     const sent = JSON.parse(String(seen[0]?.init.body))
     expect(sent).toMatchObject({
       payment_type: 'qris',
-      transaction_details: { order_id: input.orderId, gross_amount: 10800 },
+      transaction_details: { order_id: input.orderId, gross_amount: 20000 },
       customer_details: { first_name: 'budi.santoso', email: 'budi.santoso@example.com' },
       qris: { acquirer: 'gopay' },
     })
@@ -147,7 +147,7 @@ describe('createQris', () => {
     const { seen, fetchImpl } = spy(() => json(ok))
     await createQris(ENV, input, fetchImpl)
     const sent = JSON.parse(String(seen[0]?.init.body))
-    expect(sent.transaction_details.gross_amount).toBe(10800)
+    expect(sent.transaction_details.gross_amount).toBe(20000)
     expect(JSON.stringify(sent)).not.toMatch(/fee/i)
   })
 

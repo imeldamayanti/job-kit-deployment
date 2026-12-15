@@ -12,8 +12,8 @@ create table if not exists public.packages (
 );
 
 insert into public.packages (id, price_idr, credits, active) values
-  ('basic', 10800, 50, true)
-on conflict (id) do nothing;
+  ('basic', 20000, 50, true)
+on conflict (id) do update set price_idr = excluded.price_idr, credits = excluded.credits;
 
 -- accounts: one balance per user. credits_expire_at covers the WHOLE balance.
 create table if not exists public.accounts (
@@ -68,12 +68,16 @@ create table if not exists public.credit_ledger (
 );
 
 -- trial_grants: one row per email that ever got the trial. Kept after account deletion (it has no user_id), so deleting
--- the account and signing up again with the same email gives no second trial, and the daily cap counts from here.
+-- the account and signing up again with the same email gives no second trial, and the trial quota counts from here.
 -- Holds only a SHA-256 of the normalised email (see trial_email_key), never the address.
+-- in_quota false: a trial given before the quota existed (the backfill below); it still blocks a second trial for that
+-- email but does not use up the quota.
 create table if not exists public.trial_grants (
   email_key text primary key,
-  granted_at timestamptz not null default now()
+  granted_at timestamptz not null default now(),
+  in_quota boolean not null default true
 );
+alter table public.trial_grants add column if not exists in_quota boolean not null default true;
 create index if not exists trial_grants_granted_idx on public.trial_grants (granted_at);
 
 -- Indexes for the foreign keys that account deletion nulls out, and for the guard and the reaper.
@@ -150,15 +154,16 @@ end;
 $$;
 
 -- Trials given before trial_grants existed. Safe to run again.
-insert into public.trial_grants (email_key, granted_at)
-select public.trial_email_key(u.email), min(a.trial_granted_at)
+insert into public.trial_grants (email_key, granted_at, in_quota)
+select public.trial_email_key(u.email), min(a.trial_granted_at), false
   from public.accounts a join auth.users u on u.id = a.user_id
   where a.trial_granted_at is not null and public.trial_email_key(u.email) is not null
   group by 1
 on conflict (email_key) do nothing;
 
 -- ensure_account: called by the signed-in user. Creates their account row and gives 20 trial credits valid for a year,
--- once per email (trial_grants, which outlives the account), unless 30 trials were already given today (Jakarta time).
+-- once per email (trial_grants, which outlives the account), to the first 20 emails only (in total, not per day).
+-- Raise v_trial_quota to open a new round.
 create or replace function public.ensure_account() returns public.accounts
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -167,6 +172,7 @@ declare
   v_given integer;
   v_key text;
   v_trial_credits constant integer := 20;
+  v_trial_quota constant integer := 20;
 begin
   if v_user is null then
     raise exception 'unauthenticated' using errcode = '28000';
@@ -180,11 +186,10 @@ begin
   end if;
 
   if v_key is not null then
-    -- One lock for the daily quota and the email check, so concurrent sign-ups cannot all slip through.
+    -- One lock for the quota and the email check, so concurrent sign-ups cannot all slip through.
     perform pg_advisory_xact_lock(hashtext('billing.trial-quota'));
-    select count(*) into v_given from public.trial_grants
-      where (granted_at at time zone 'Asia/Jakarta')::date = (now() at time zone 'Asia/Jakarta')::date;
-    if v_given < 30 and not exists (select 1 from public.trial_grants where email_key = v_key) then
+    select count(*) into v_given from public.trial_grants where in_quota;
+    if v_given < v_trial_quota and not exists (select 1 from public.trial_grants where email_key = v_key) then
       insert into public.trial_grants (email_key) values (v_key);
       update public.accounts
         set credits = credits + v_trial_credits,

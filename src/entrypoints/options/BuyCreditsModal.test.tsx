@@ -19,7 +19,7 @@ import { BuyCreditsModal } from './BuyCreditsModal'
 
 const NOW = '2026-11-19T10:01:19.000Z'
 const created = (change: Partial<Extract<CreatePaymentResponse, { ok: true }>> = {}): CreatePaymentResponse => ({
-  ok: true, purchaseId: 'p1', qrUrl: 'https://api.midtrans.com/v2/qris/p1/qr-code', amountIdr: 10800, credits: 50, expiresAt: '2026-11-19T10:30:00.000Z', ...change,
+  ok: true, purchaseId: 'p1', qrUrl: 'https://api.midtrans.com/v2/qris/p1/qr-code', amountIdr: 20000, credits: 50, expiresAt: '2026-11-19T10:30:00.000Z', ...change,
 })
 const refused: CreatePaymentResponse = { ok: false, error: 'gateway', message: 'apa pun' }
 const after = (credits: number): AccountStatus => ({ credits, paid: true, trialGranted: true, expiresAt: '2027-11-19T10:05:00.000Z', checkedAt: NOW })
@@ -84,7 +84,7 @@ describe('BuyCreditsModal: the steps', () => {
     vi.mocked(createPayment).mockReturnValue(new Promise((resolve) => (finish = resolve)))
     await open()
 
-    expect(text()).toContain('Rp10.800')
+    expect(text()).toContain('Rp20.000')
     expect(text()).toContain('50 kredit ≈ 25 CV + 25 surat')
     expect(text()).toContain('Sudah termasuk semua biaya')
     expect(text()).toContain('Membuat kode QR…')
@@ -101,7 +101,7 @@ describe('BuyCreditsModal: the steps', () => {
     expect(img.getAttribute('src')).toBe('https://api.midtrans.com/v2/qris/p1/qr-code')
     expect(img.getAttribute('referrerpolicy')).toBe('no-referrer')
     expect(img.getAttribute('alt')).toBe('Kode QR untuk pembayaran QRIS')
-    expect(text()).toContain('Rp10.800')
+    expect(text()).toContain('Rp20.000')
     expect(text()).toContain('Sudah termasuk semua biaya')
     expect(text()).toContain('Berlaku 28:41')
     expect(text()).toContain('Menunggu pembayaran…')

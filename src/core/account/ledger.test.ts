@@ -5,7 +5,7 @@ const entry = (reason: string, delta: number) => ({ at: '2026-11-19T08:00:00.000
 
 describe('describeEntry', () => {
   it('labels a purchase with the package and its price', () => {
-    expect(describeEntry(entry('purchase', 50))).toEqual({ title: 'Pembelian', detail: 'Paket 50 kredit · Rp10.800', amount: '+50', gain: true })
+    expect(describeEntry(entry('purchase', 50))).toEqual({ title: 'Pembelian', detail: 'Paket 50 kredit · Rp20.000', amount: '+50', gain: true })
   })
 
   it('labels a purchase of another size without a price it cannot know', () => {

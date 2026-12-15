@@ -111,6 +111,7 @@ export function App() {
 
   const ai = accounts ? access.ai : undefined
   const trialEnded = Boolean(access.status?.trialGranted && !access.status.paid)
+  const missedTrial = Boolean(access.status && !access.status.trialGranted && !access.status.paid)
   // "Nilai dengan AI": the ten best roughly scored jobs for one credit. The feed page follows the stored jobs by itself.
   const scoreNow = async () => {
     const outcome = await scoreTopWithAi()
@@ -187,7 +188,7 @@ export function App() {
               {route.page === 'jobs' && route.settings && <SaveIndicator state={feed.saveState} />}
             </header>
             )}
-            {showNotice && ai && <AccessAlert ai={ai} trialEnded={trialEnded} onSignIn={signIn} onBuy={buy} />}
+            {showNotice && ai && <AccessAlert ai={ai} trialEnded={trialEnded} missedTrial={missedTrial} onSignIn={signIn} onBuy={buy} />}
             {saveState === 'storage-full' && <StorageFullNotice />}
 
             {route.page === 'profile' && (

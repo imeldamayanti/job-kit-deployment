@@ -19,6 +19,8 @@ type Account = {
 
 // Trial credits per new email (billing.sql, ensure_account).
 const TRIAL = 20
+// Sign-ups that get the trial, in total (billing.sql, ensure_account).
+const TRIAL_QUOTA = 20
 
 let db: PGlite
 
@@ -90,7 +92,7 @@ async function newPurchase(user: string) {
   return one(rows)
 }
 
-async function pay(purchase: string, status = 'PAID', amount = 10800, reference = 'T123') {
+async function pay(purchase: string, status = 'PAID', amount = 20000, reference = 'T123') {
   const { rows } = await db.query<{ s: string }>('select public.apply_payment($1, $2, $3, $4) as s', [
     purchase,
     reference,
@@ -119,12 +121,20 @@ describe('trial credits (ensure_account)', () => {
     expect(daysFromNow(acct.credits_expire_at!)).toBeCloseTo(365, 0)
   })
 
-  it('stops granting trials after 30 accounts in one Jakarta day', async () => {
-    for (let i = 0; i < 30; i++) expect((await ensureAccount(await addUser())).credits).toBe(TRIAL)
+  it('gives the trial to the first 20 sign-ups only, and the quota does not refill the next day', async () => {
+    for (let i = 0; i < TRIAL_QUOTA; i++) expect((await ensureAccount(await addUser())).credits).toBe(TRIAL)
     const late = await ensureAccount(await addUser())
     expect(late.credits).toBe(0)
     expect(late.trial_granted_at).toBeNull()
     expect(late.credits_expire_at).toBeNull()
+    await db.query(`update public.trial_grants set granted_at = now() - interval '3 days'`)
+    expect((await ensureAccount(await addUser())).credits).toBe(0)
+  }, 60_000)
+
+  it('does not count trials given before the quota existed (in_quota false)', async () => {
+    await db.query(`insert into public.trial_grants (email_key, in_quota) values ('lama', false)`)
+    for (let i = 0; i < TRIAL_QUOTA; i++) expect((await ensureAccount(await addUser())).credits).toBe(TRIAL)
+    expect((await ensureAccount(await addUser())).credits).toBe(0)
   }, 60_000)
 
   it('gives the trial once per email: deleting the account and signing up again gives nothing', async () => {
@@ -145,9 +155,9 @@ describe('trial credits (ensure_account)', () => {
     expect((await ensureAccount(await addUser('ab@yahoo.com'))).credits).toBe(0)
   })
 
-  it('keeps the daily cap after the accounts that used it are deleted', async () => {
+  it('keeps the quota used after the accounts that used it are deleted', async () => {
     const users: string[] = []
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < TRIAL_QUOTA; i++) {
       const user = await addUser()
       await ensureAccount(user)
       users.push(user)
@@ -250,7 +260,7 @@ describe('payments', () => {
     await ensureAccount(user)
     const p = await newPurchase(user)
     expect(await pay(p.id, 'PAID', 10000)).toBe('mismatch')
-    expect(await pay(p.id, 'PAID', 10800)).toBe('mismatch') // a settled row is never reopened
+    expect(await pay(p.id, 'PAID', 20000)).toBe('mismatch') // a settled row is never reopened
     const acct = await account(user)
     expect(acct.credits).toBe(TRIAL)
     expect(acct.unlocked_at).toBeNull()
@@ -292,7 +302,7 @@ describe('payments', () => {
     const a = await newPurchase(user)
     const b = await newPurchase(user)
     expect(b.id).toBe(a.id)
-    expect(a).toMatchObject({ status: 'pending', amount_idr: 10800, credits: 50 })
+    expect(a).toMatchObject({ status: 'pending', amount_idr: 20000, credits: 50 })
     expect((a.expires_at.getTime() - Date.now()) / 60_000).toBeCloseTo(30, 0)
 
     await db.query(`update public.purchases set expires_at = now() - interval '1 minute' where id = $1`, [a.id])
@@ -338,12 +348,12 @@ describe('payments', () => {
     await ensureAccount(user)
     const p = await newPurchase(user)
     await db.query('select public.attach_gateway($1, $2, $3)', [p.id, 'T-first', 'https://qr.example/first.png'])
-    expect(await pay(p.id, 'PAID', 10800, 'T-first')).toBe('paid')
+    expect(await pay(p.id, 'PAID', 20000, 'T-first')).toBe('paid')
     const { rows } = await db.query<{ qr: string }>('select public.attach_gateway($1, $2, $3) as qr', [p.id, 'T-second', 'https://qr.example/second.png'])
     expect(one(rows).qr).toBe('https://qr.example/first.png')
 
     const q = await newPurchase(await addUser())
-    expect(await pay(q.id, 'PAID', 10800, 'T-early')).toBe('paid')
+    expect(await pay(q.id, 'PAID', 20000, 'T-early')).toBe('paid')
     await expect(db.query('select public.attach_gateway($1, $2, $3)', [q.id, 'T-late', 'https://qr.example/late.png'])).rejects.toThrow(/not_found/)
   })
 
@@ -351,10 +361,10 @@ describe('payments', () => {
     const user = await addUser()
     await ensureAccount(user)
     const p = await newPurchase(user)
-    expect(await pay(p.id, 'PAID', 10800, 'T-first')).toBe('paid')
-    expect(await pay(p.id, 'PAID', 10800, 'T-first')).toBe('paid') // the same callback again
-    expect(await pay(p.id, 'PAID', 10800, 'T-orphan')).toBe('duplicate')
-    expect(await pay(p.id, 'PAID', 10800, 'T-orphan')).toBe('duplicate')
+    expect(await pay(p.id, 'PAID', 20000, 'T-first')).toBe('paid')
+    expect(await pay(p.id, 'PAID', 20000, 'T-first')).toBe('paid') // the same callback again
+    expect(await pay(p.id, 'PAID', 20000, 'T-orphan')).toBe('duplicate')
+    expect(await pay(p.id, 'PAID', 20000, 'T-orphan')).toBe('duplicate')
     expect((await account(user)).credits).toBe(TRIAL + 50)
     expect((await ledgerRows(user)).filter((r) => r.reason === 'purchase')).toEqual([{ delta: 50, reason: 'purchase' }])
     const { rows } = await db.query<{ status: string; gateway_reference: string }>('select status, gateway_reference from public.purchases where id = $1', [p.id])
@@ -363,9 +373,9 @@ describe('payments', () => {
 
   it('apply_payment does not call a non-PAID status on a paid purchase a duplicate', async () => {
     const p = await newPurchase(await addUser())
-    expect(await pay(p.id, 'PAID', 10800, 'T-first')).toBe('paid')
-    expect(await pay(p.id, 'EXPIRED', 10800, 'T-orphan')).toBe('paid')
-    expect(await pay(p.id, 'REFUND', 10800, 'T-orphan')).toBe('paid')
+    expect(await pay(p.id, 'PAID', 20000, 'T-first')).toBe('paid')
+    expect(await pay(p.id, 'EXPIRED', 20000, 'T-orphan')).toBe('paid')
+    expect(await pay(p.id, 'REFUND', 20000, 'T-orphan')).toBe('paid')
   })
 
   it('apply_payment ignores EXPIRED and FAILED of a gateway transaction other than the recorded one (an orphan charge)', async () => {
@@ -373,11 +383,11 @@ describe('payments', () => {
     await ensureAccount(user)
     const p = await newPurchase(user)
     await db.query('select public.attach_gateway($1, $2, $3)', [p.id, 'T-real', 'https://qr.example/real.png'])
-    expect(await pay(p.id, 'EXPIRED', 10800, 'T-orphan')).toBe('pending')
-    expect(await pay(p.id, 'FAILED', 10800, 'T-orphan')).toBe('pending')
+    expect(await pay(p.id, 'EXPIRED', 20000, 'T-orphan')).toBe('pending')
+    expect(await pay(p.id, 'FAILED', 20000, 'T-orphan')).toBe('pending')
     // The recorded transaction still ends it, and can still be paid afterwards.
-    expect(await pay(p.id, 'EXPIRED', 10800, 'T-real')).toBe('expired')
-    expect(await pay(p.id, 'PAID', 10800, 'T-real')).toBe('paid')
+    expect(await pay(p.id, 'EXPIRED', 20000, 'T-real')).toBe('expired')
+    expect(await pay(p.id, 'PAID', 20000, 'T-real')).toBe('paid')
     expect((await account(user)).credits).toBe(TRIAL + 50)
   })
 
@@ -386,8 +396,8 @@ describe('payments', () => {
     await ensureAccount(user)
     const p = await newPurchase(user)
     await db.query('select public.attach_gateway($1, $2, $3)', [p.id, 'T-real', 'https://qr.example/real.png'])
-    expect(await pay(p.id, 'FAILED', 10800, 'T-orphan')).toBe('pending')
-    expect(await pay(p.id, 'PAID', 10800, 'T-real')).toBe('paid')
+    expect(await pay(p.id, 'FAILED', 20000, 'T-orphan')).toBe('pending')
+    expect(await pay(p.id, 'PAID', 20000, 'T-real')).toBe('paid')
     expect((await account(user)).credits).toBe(TRIAL + 50)
   })
 
@@ -437,7 +447,7 @@ describe('payments', () => {
 
     const valid = await addUser()
     await ensureAccount(valid)
-    await pay((await newPurchase(valid)).id, 'PAID', 10800, 'T-valid')
+    await pay((await newPurchase(valid)).id, 'PAID', 20000, 'T-valid')
     expect((await account(valid)).credits).toBe(TRIAL + 50)
     expect((await ledgerRows(valid)).filter((r) => r.reason === 'expire')).toHaveLength(0)
   })

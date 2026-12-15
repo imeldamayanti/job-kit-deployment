@@ -74,10 +74,10 @@ describe('supabase/billing.sql', () => {
   })
 
   it('seeds the single package at the all-in price, with no admin fee', () => {
-    expect(sql).toContain("('basic', 10800, 50, true)")
+    expect(sql).toContain("('basic', 20000, 50, true)")
     // The packages table and its seed sit together, ahead of accounts.
     const pricing = sql.slice(sql.indexOf('create table if not exists public.packages'), sql.indexOf('create table if not exists public.accounts'))
-    expect(pricing).toContain('10800')
+    expect(pricing).toContain('20000')
     expect(pricing).not.toMatch(/admin/i)
   })
 

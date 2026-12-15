@@ -79,7 +79,7 @@ beforeEach(() => {
   vi.mocked(loadAccountStatus).mockImplementation(async () => status(balance))
   vi.mocked(refreshAccountStatus).mockImplementation(async () => status(balance))
   vi.mocked(loadLedger).mockResolvedValue([])
-  vi.mocked(createPayment).mockResolvedValue({ ok: true, purchaseId: 'p1', qrUrl: 'https://api.midtrans.com/v2/qris/p1/qr-code', amountIdr: 10800, credits: 50, expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() })
+  vi.mocked(createPayment).mockResolvedValue({ ok: true, purchaseId: 'p1', qrUrl: 'https://api.midtrans.com/v2/qris/p1/qr-code', amountIdr: 20000, credits: 50, expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() })
   vi.mocked(purchaseStatus).mockResolvedValue('pending')
 })
 

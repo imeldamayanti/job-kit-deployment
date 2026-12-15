@@ -104,7 +104,7 @@ describe('callGenerate', () => {
 
 describe('createPayment', () => {
   it('posts to create-payment with the same headers', async () => {
-    const answer = { ok: true, purchaseId: 'p1', qrUrl: 'https://qr', amountIdr: 10800, credits: 50, expiresAt: '2026-11-19T02:00:00.000Z' }
+    const answer = { ok: true, purchaseId: 'p1', qrUrl: 'https://qr', amountIdr: 20000, credits: 50, expiresAt: '2026-11-19T02:00:00.000Z' }
     serve(() => ({ body: answer }))
     expect(await createPayment()).toEqual(answer)
     expect(first().url).toBe('https://abc.supabase.co/functions/v1/create-payment')

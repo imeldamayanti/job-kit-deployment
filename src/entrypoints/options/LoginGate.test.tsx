@@ -42,7 +42,7 @@ describe('LoginGate', () => {
     const text = await render(<LoginGate variant="new" api={api()} onSignedIn={() => {}} />)
     expect(text).toContain('Masuk ke job-kit')
     expect(text).toContain('Masukkan emailmu. Kami kirim kode masuk, tanpa kata sandi.')
-    expect(text).toContain('20 kredit gratis saat daftar')
+    expect(text).toContain('20 pendaftar pertama dapat 20 kredit gratis')
     expect(button('Kirim kode')?.disabled).toBe(true)
     await type(field('Email'), 'nama@example.test')
     expect(button('Kirim kode')?.disabled).toBe(false)
@@ -122,7 +122,7 @@ describe('LoginGate', () => {
     expect(text).toContain('Kami kirim kode masuk ke emailmu, tanpa kata sandi.')
     expect(text).toContain('Sesi masukmu sudah habis.')
     expect(text).toContain('Masuk lagi untuk memakai AI. Data dan profilmu tetap ada di browser ini.')
-    expect(text).not.toContain('kredit gratis saat daftar')
+    expect(text).not.toContain('20 pendaftar pertama')
   })
 })
 
