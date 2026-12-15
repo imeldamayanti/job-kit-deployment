@@ -120,6 +120,9 @@ grant select on public.accounts to authenticated;
 grant select on public.purchases to authenticated;
 grant select on public.generations to authenticated;
 grant select on public.credit_ledger to authenticated;
+-- The Edge Functions read the balance straight from accounts (generate, after a refused reserve). New Supabase projects
+-- no longer grant tables to service_role by default, so this is spelled out. Writes still go only through the functions.
+grant select on public.accounts to service_role;
 
 -- trial_email_key: the email as one person, hashed. Lower case, without a +tag, and for Gmail without dots
 -- (Gmail delivers a.b+x@gmail.com to ab@gmail.com). Null when there is no usable email.

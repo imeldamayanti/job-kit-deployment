@@ -568,6 +568,18 @@ describe('ai_guard', () => {
   })
 })
 
+describe('service_role', () => {
+  // generate reads the balance straight from accounts when a reserve is refused. Supabase no longer grants tables to
+  // service_role by default, so without this the answer carries credits: null and the screen keeps a stale balance.
+  it('can read accounts (the balance after a refused reserve), and nothing else is granted to it on the billing tables', async () => {
+    const can = async (table: string, privilege: string) =>
+      one((await db.query<{ ok: boolean }>(`select has_table_privilege('service_role', $1, $2) as ok`, [`public.${table}`, privilege])).rows).ok
+    expect(await can('accounts', 'select')).toBe(true)
+    expect(await can('accounts', 'update')).toBe(false)
+    expect(await can('trial_grants', 'select')).toBe(false)
+  })
+})
+
 describe('account deletion', () => {
   it('deleting the auth user removes accounts and nulls user_id elsewhere', async () => {
     const user = await addUser()
